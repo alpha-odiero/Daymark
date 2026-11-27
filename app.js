@@ -109,7 +109,7 @@ function getInitialPage(){
     }
   } catch {}
 
-  return "landing";
+  return "home";
 }
 
 function updateDocumentTitle(page){
@@ -122,6 +122,7 @@ let taskFilter = "all";
 let bookSearch = "";
 let bookStatus = "all";
 let bookCategory = "all";
+let bookSort = "recent";
 let deferredInstallPrompt = null;
 let discoverCategory="Technology";
 let discoverBooks=[];
@@ -273,6 +274,16 @@ function updateMode(){
   const btn=$("#installBtn");
   if(btn)btn.hidden=installed;
 }
+async function setupServiceWorker(){
+  if(!("serviceWorker" in navigator)||location.protocol==="file:")return;
+  const isProd=Boolean(import.meta.env && import.meta.env.PROD);
+  if(!isProd){
+    const registrations=await navigator.serviceWorker.getRegistrations().catch(()=>[]);
+    await Promise.all(registrations.map(registration=>registration.unregister().catch(()=>{})));
+    return;
+  }
+  try{await navigator.serviceWorker.register("./sw.js");}catch{}
+}
 function showPageLoader(){const loader=$("#pageLoader");if(loader){loader.hidden=false;document.body.classList.add("is-loading");}}
 function hidePageLoader(){const loader=$("#pageLoader");if(loader){loader.hidden=true;document.body.classList.remove("is-loading");}}
 function closeNavDropdowns(except){
@@ -341,10 +352,34 @@ function shelfBooks(category){
   return rep?[{title:rep.title,author:rep.author,cover:rep.cover,image:rep.image,representative:true}]:[];
 }
 function bookCover(book){const image=coverFor(book);return `<div class="book-cover ${escapeHTML(book.cover||"cover-cream")}">${image?`<img class="cover-img" src="${escapeHTML(image)}" alt="Cover of ${escapeHTML(book.title)}" loading="lazy" onerror="this.style.display='none'">`:""}<strong>${escapeHTML(book.title)}</strong><small>${escapeHTML(book.author)}</small></div>`;}
-function emptyState(title,description,action,label){return `<div class="empty-state"><strong>${escapeHTML(title)}</strong><div>${escapeHTML(description)}</div>${action?`<button class="button button-primary" style="margin-top:16px" data-action="${action}">${escapeHTML(label||"Add new")}</button>`:""}</div>`;}
+function pageHeader(eyebrow,title,subtitle,actions=""){return `<section class="page-heading"><div><p class="eyebrow">${escapeHTML(eyebrow)}</p><h1>${escapeHTML(title)}</h1><p class="subtitle">${escapeHTML(subtitle)}</p></div>${actions?`<div class="page-actions">${actions}</div>`:""}</section>`;}
+function sectionHead(title,subtitle="",actions=""){return `<div class="section-head"><div><h2>${escapeHTML(title)}</h2>${subtitle?`<p>${escapeHTML(subtitle)}</p>`:""}</div>${actions?`<div class="section-head-actions">${actions}</div>`:""}</div>`;}
+function actionLink(label,page,action,id){const attrs=page?`data-page="${escapeHTML(page)}"`:`data-action="${escapeHTML(action)}"${id?` data-id="${escapeHTML(id)}"`:""}`;return `<button class="text-link" ${attrs}>${escapeHTML(label)} →</button>`;}
+function emptyState(title,description,action,label,page){const button=action?`<button class="button button-primary" ${page?`data-page="${escapeHTML(page)}"`:`data-action="${escapeHTML(action)}"`}>${escapeHTML(label||"Add new")}</button>`:"";return `<div class="empty-state"><div class="empty-icon" aria-hidden="true">✦</div><strong>${escapeHTML(title)}</strong><p>${escapeHTML(description)}</p>${button}</div>`;}
+function progressRow(label,value,percent){const safe=Math.min(100,Math.max(0,Math.round(Number(percent)||0)));return `<div class="progress-row"><div class="progress-top"><span>${escapeHTML(label)}</span><strong>${escapeHTML(value)}</strong></div><div class="progress-track"><div class="progress-fill" style="width:${safe}%"></div></div></div>`;}
+function activityRow(icon,title,meta,date,actionMarkup=""){return `<div class="activity-row"><span class="activity-icon" aria-hidden="true">${escapeHTML(icon)}</span><div class="activity-main"><strong>${escapeHTML(title)}</strong><small>${escapeHTML(meta)}</small></div><span class="activity-date">${escapeHTML(date)}</span>${actionMarkup}</div>`;}
+function bookCard(book,opts={}){
+  const status=book.status==="reading"?"Reading":book.status==="completed"?"Completed":"Want to read";
+  const pct=book.pages?Math.min(100,Math.round((Number(book.currentPage)||0)/Math.max(1,Number(book.pages))*100)):0;
+  const attrs=opts.discoverIndex!==undefined?`data-discover-idx="${opts.discoverIndex}"`:`data-book="${escapeHTML(book.id)}"`;
+  const add=opts.discoverIndex!==undefined?`<button class="button button-primary button-full book-add" data-action="discover-add" data-idx="${opts.discoverIndex}">Add to Library</button>`:"";
+  return `<article class="card book-card" ${attrs} data-search="${escapeHTML(`${book.title} ${book.author||""} ${opts.category||book.category||""}`.toLowerCase())}" tabindex="0" role="button" aria-label="Open ${escapeHTML(book.title)}">${bookCover(book)}<div class="book-info"><strong>${escapeHTML(book.title)}</strong><small>${escapeHTML(book.author||"Unknown author")}</small><div class="book-meta"><span class="pill ${book.status==="reading"?"pill-primary":book.status==="completed"?"pill-success":""}">${status}</span><span class="tiny muted">${escapeHTML(opts.category||book.category||"Book")}</span></div>${pct>0?`<div class="book-progress"><span style="width:${pct}%"></span></div>`:""}${add}</div></article>`;
+}
+function journeyCard(icon,label,title,description,actionMarkup){return `<article class="card content-card journey-card"><span class="journey-icon" aria-hidden="true">${escapeHTML(icon)}</span><div class="journey-body"><span class="journey-label">${escapeHTML(label)}</span><h3>${escapeHTML(title)}</h3><p>${escapeHTML(description)}</p></div>${actionMarkup||""}</article>`;}
+function updateProfileBadge(){const initial=(state.profile.name||"D").trim().charAt(0).toUpperCase()||"D";const avatar=$("#profileAvatar");if(avatar)avatar.textContent=initial;const name=$("#profileMenuName");if(name)name.textContent=state.profile.name||"Daymark";}
+function focusBookSearch(query){const field=$("#bookSearch");if(!field)return;field.focus();const end=(field.value||query||"").length;field.setSelectionRange(end,end);}
+function submitGlobalSearch(raw){
+  const query=String(raw||"").trim();
+  bookSearch=query;bookStatus="all";bookCategory="all";bookSort="recent";
+  closeMobileMenu();
+  $("#topbar")?.classList.remove("search-open");
+  if(currentPage==="library"){renderPage();focusBookSearch(query);return;}
+  setPage("library");
+  setTimeout(()=>focusBookSearch(query),140);
+}
 function renderFatalError(error){
   const message=error&&error.message?error.message:"Something went wrong.";
-  $("#mainContent").innerHTML=`<section class="page-heading"><div><p class="eyebrow">SOMETHING WENT WRONG</p><h1>We couldn't load this page.</h1><p class="subtitle">${escapeHTML(message)}</p></div></section><div class="empty-state"><strong>Try refreshing the app.</strong><div>Your saved data is still safe on this device.</div><button class="button button-primary" style="margin-top:16px" data-action="reload-app">Reload app</button></div>`;
+  $("#mainContent").innerHTML=`<section class="page-heading"><div><p class="eyebrow">SOMETHING WENT WRONG</p><h1>We couldn't load this page.</h1><p class="subtitle">${escapeHTML(message)}</p></div></section><div class="empty-state"><strong>Try refreshing the app.</strong><div>Your saved data is still safe on this device.</div><button class="button button-primary reload-button" data-action="reload-app">Reload app</button></div>`;
   $("#appShell").hidden=false;
   $("#splash").hidden=true;
   hidePageLoader();
@@ -371,6 +406,7 @@ function renderPage(){
   currentPage = activePage;
   $("#mainContent").innerHTML = (pages[activePage] || renderHome)();
   updateNavState(activePage);
+  updateProfileBadge();
   updateDocumentTitle(activePage);
   bindPageEvents();
   setupLazyLoading();
@@ -401,66 +437,119 @@ function setupLazyLoading(){
 function renderDiscover(){
   const cats=["Technology","Programming","Business","Personal Development","Psychology","Fiction","Mystery","Romance","Fantasy","Science","History","Biography"];
   const chips=cats.map(c=>`<button class="filter-btn ${discoverCategory===c?"active":""}" data-discover-cat="${c}">${c}</button>`).join("");
-  const bookCards=discoverBooks.map((b,i)=>`<article class="book-card" data-discover-idx="${i}" tabindex="0" role="button" aria-label="View details for ${escapeHTML(b.title)}"><div class="book-cover">${b.cover?`<img src="${escapeHTML(b.cover)}" alt="" loading="lazy" onerror="this.style.display='none'">`:""}</div><div class="book-info"><strong>${escapeHTML(b.title)}</strong><small>${escapeHTML(b.author)}${b.year?` · ${b.year}`:""}</small><div style="display:flex;gap:8px;margin-top:8px"><button class="small-btn add-library-btn" data-action="discover-add" data-idx="${i}" style="background:#111;color:#fff;border-color:#111">Add to Library</button></div></div></article>`).join("");
+  const cards=discoverBooks.map((b,i)=>bookCard(b,{discoverIndex:i,category:discoverCategory})).join("");
   const notice=discoverBooks.length&&discoverError?`<div class="inline-notice"><span>${escapeHTML(discoverError)}</span><button class="button button-secondary" data-action="discover-retry">Retry</button></div>`:"";
-  const cards=discoverLoading?`<div class="empty-state discover-loading"><strong>Loading recommendations…</strong><div>Finding books for you.</div></div>`:discoverBooks.length?notice+bookCards:discoverError?`<div class="empty-state"><strong>${escapeHTML(discoverError)}</strong><button class="button button-secondary" data-action="discover-retry" style="margin-top:10px">Retry</button></div>`:`<div class="empty-state"><strong>No results.</strong>Try another category.</div>`;
-  const more=discoverBooks.length&&discoverHasMore&&!discoverError?`<div class="load-more" id="discoverMore"><button class="button button-primary" data-action="discover-load-more" ${discoverLoadingMore?"disabled":""}>${discoverLoadingMore?"Loading more…":"Load more recommendations"}</button></div><div class="load-more-sentinel" id="discoverSentinel" aria-hidden="true"></div>`:"";
-  return `<section class="page-heading"><div><p class="eyebrow">GET INSPIRED</p><h1>What should I read?</h1><p class="subtitle">Real recommendations from Open Library.</p></div><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="button button-primary" data-page="freebooks">Free Books</button><button class="button button-secondary" data-action="discover-surprise">Surprise Me</button><button class="button button-secondary" data-action="discover-refresh">Refresh</button></div></section><div class="task-filters" style="flex-wrap:wrap">${chips}</div><div class="book-grid">${cards}</div>${more}`;
-}function renderLanding(){
-  return `<section class="page-heading" style="text-align:center;padding:60px 20px"><div><p class="eyebrow">DAYMARK JOURNAL</p><h1 style="font-size:clamp(36px,6vw,56px)">Make Every Day Count.</h1><p class="subtitle" style="margin:0 auto 24px;max-width:640px">Your personal space to organize your thoughts, manage everyday tasks, track your goals, and make meaningful progress.</p></div><div style="display:flex;gap:12px;justify-content:center;flex-wrap:wrap"><button class="button button-primary" data-page="home">Open Dashboard</button><button class="button button-secondary" data-page="discover">Explore Features</button></div></section>`;
+  const results=discoverLoading?`<div class="empty-state"><div class="empty-icon" aria-hidden="true">⌕</div><strong>Finding books for you…</strong><p>Recommendations are loaded from Open Library.</p></div>`:discoverBooks.length?notice+`<div class="book-grid">${cards}</div>`:discoverError?`<div class="empty-state"><div class="empty-icon" aria-hidden="true">!</div><strong>${escapeHTML(discoverError)}</strong><p>Try again in a moment or choose another category.</p><button class="button button-secondary" data-action="discover-retry">Retry</button></div>`:`<div class="empty-state"><div class="empty-icon" aria-hidden="true">⌕</div><strong>No results yet.</strong><p>Choose a category below to load recommendations.</p></div>`;
+  const more=discoverBooks.length&&discoverHasMore&&!discoverError?`<div class="load-more"><button class="button button-secondary" data-action="discover-load-more" ${discoverLoadingMore?"disabled":""}>${discoverLoadingMore?"Loading more…":"Load more recommendations"}</button></div><div class="load-more-sentinel" id="discoverSentinel" aria-hidden="true"></div>`:"";
+  return `${pageHeader("GET INSPIRED","Discover books","Real recommendations from Open Library. Find something new for your next reading goal.",`<button class="button button-secondary" data-page="freebooks">Free books</button>`)}
+  <div class="catalog-banner"><div><p class="eyebrow">READ MORE, LEARN MORE</p><h2>Find your next great read.</h2><p>Browse by topic, search the results, and save anything you like to your library.</p></div><button class="button button-secondary" data-action="discover-surprise">Surprise me</button></div>
+  <section class="section">${sectionHead("Popular categories","Choose what you're in the mood for.")}<div class="filter-bar">${chips}</div></section>
+  <section class="section">${sectionHead("Recommended for you",`${discoverBooks.length} ${discoverBooks.length===1?"book":"books"} in ${discoverCategory}`,`<button class="button button-secondary" data-action="discover-refresh">Refresh</button>`)}<div class="toolbar"><input class="field search-field" id="discoverSearch" placeholder="Search these recommendations" aria-label="Search recommendations"></div>${results}${more}</section>`;
 }
+function renderLanding(){ return renderHome(); }
 function renderHome(){
   const todayTasks=state.tasks.filter(t=>t.due===todayISO()),done=todayTasks.filter(t=>t.done).length;
-  const reading=state.books.filter(b=>b.status==="reading"),completed=state.books.filter(b=>b.status==="completed");
+  const reading=state.books.filter(b=>b.status==="reading");
   const pagesRead=state.books.reduce((sum,b)=>sum+(Number(b.currentPage)||0),0);
+  const totalPages=state.books.reduce((sum,b)=>sum+(Number(b.pages)||0),0);
   const nextTask=state.tasks.filter(t=>!t.done).sort((a,b)=>(a.due||"9999").localeCompare(b.due||"9999"))[0];
-  return `<section class="page-heading"><div><p class="eyebrow">YOUR PERSONAL SPACE</p><h1>${timeGreeting()}, ${escapeHTML(state.profile.name||"Daymark")}.</h1><p class="subtitle">A little reading, a little reflection, a more intentional day.</p></div><button class="button button-primary" data-action="new-task">＋ Add a task</button></section>
-  <div class="grid stats-grid">
-    <article class="stat-card"><div class="stat-top"><span>Currently reading</span><span class="stat-mark">▤</span></div><div class="stat-number">${reading.length}</div><small class="subtitle">Books in progress</small></article>
-    <article class="stat-card"><div class="stat-top"><span>Books completed</span><span class="stat-mark">✓</span></div><div class="stat-number">${completed.length}</div><small class="subtitle">Your reading milestones</small></article>
-    <article class="stat-card"><div class="stat-top"><span>Pages read</span><span class="stat-mark">↗</span></div><div class="stat-number">${pagesRead}</div><small class="subtitle">Across your library</small></article>
-    <article class="stat-card"><div class="stat-top"><span>Journal entries</span><span class="stat-mark">✎</span></div><div class="stat-number">${state.entries.length}</div><small class="subtitle">Thoughts captured</small></article>
-  </div>
-  <section class="section"><div class="section-heading"><h2>My shelves</h2><div style="display:flex;gap:12px"><button class="text-button" data-page="freebooks">Free books →</button><button class="text-button" data-page="library">View library →</button></div></div>
-  <div class="shelf-list">${state.shelves.slice(0,4).map(s=>{const owned=state.books.filter(b=>s.category==="Favorites"?b.favorite:b.category===s.category),thumbs=shelfBooks(s.category);return `<article class="shelf-card" data-shelf="${escapeHTML(s.category)}"><div class="shelf-art ${thumbs.length===1?"single":""}" style="background:${s.category==="Technology"?"#d8eafa":s.category==="Productivity"?"#ffe7d6":s.category==="Favorites"?"#eee4ff":"#f8eebf"}">${thumbs.map(b=>`<div class="mini-cover">${b.image?`<img src="${escapeHTML(b.image)}" alt="Cover of ${escapeHTML(b.title)}" loading="lazy" onerror="this.style.display='none'">`:""}<span>${escapeHTML(b.title)}</span></div>`).join("")||`<div class="mini-cover"><span>YOUR BOOKS</span></div>`}</div><div class="shelf-meta"><div><h3>${escapeHTML(s.name)}</h3><p>${owned.length} ${owned.length===1?"book":"books"}</p></div><span>↗</span></div></article>`}).join("")}</div></section>
-  <section class="section dashboard-grid"><article class="panel"><div class="section-heading"><h2>Today's focus</h2><button class="text-button" data-page="todo">All tasks →</button></div>
-  ${nextTask?`<div class="focus-item"><div class="focus-icon">☑</div><div style="flex:1"><strong>${escapeHTML(nextTask.title)}</strong><p>${escapeHTML(nextTask.description||"One small step is still progress.")}</p><div class="card-meta" style="margin-top:9px"><span>${dateLabel(nextTask.due)}</span><span class="priority priority-${nextTask.priority}">${escapeHTML(nextTask.priority)} priority</span></div></div></div>`:`<div class="empty-state"><strong>You're all caught up.</strong>Enjoy the space you've made.</div>`}
-  <div style="margin-top:20px;display:flex;justify-content:space-between"><span class="subtitle">Today's tasks</span><strong>${done}/${todayTasks.length} complete</strong></div><div class="progress-track"><div class="progress-fill" style="width:${todayTasks.length?done/todayTasks.length*100:0}%"></div></div></article>
-  <article class="panel"><div class="section-heading"><h2>Quick reflection</h2><span>✦</span></div><div class="journal-prompt"><p>What is one thing you learned today that you want to remember?</p></div><button class="button button-secondary" data-action="new-entry" style="width:100%">Write in your journal</button><div style="height:14px"></div><button class="button button-secondary" data-page="stats" style="width:100%">View your progress</button></article></section>`;
+  const latestEntry=[...state.entries].sort((a,b)=>(b.updated||0)-(a.updated||0))[0];
+  const activeGoal=state.goals.find(g=>!g.done);
+  const recentBook=reading[0]||state.books[state.books.length-1];
+  const doneGoals=state.goals.filter(g=>g.done).length;
+  const weekDates=[...Array(7)].map((_,i)=>{const d=new Date();d.setDate(d.getDate()-i);return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;});
+  const journalDays=weekDates.filter(date=>state.entries.some(e=>e.date===date)).length;
+  const readingPct=totalPages?Math.round(pagesRead/totalPages*100):0;
+  const taskPct=todayTasks.length?Math.round(done/todayTasks.length*100):0;
+  const goalPct=state.goals.length?Math.round(doneGoals/state.goals.length*100):0;
+
+  const previewRows=[
+    recentBook?`<div class="preview-row"><span class="preview-icon">▤</span><div class="preview-row-main"><strong>${escapeHTML(recentBook.title)}</strong><small>${escapeHTML(recentBook.author)} · Page ${Number(recentBook.currentPage)||0} of ${Number(recentBook.pages)||0}</small></div><span class="pill pill-primary">Reading</span></div>`:"",
+    nextTask?`<div class="preview-row"><span class="preview-icon">☑</span><div class="preview-row-main"><strong>${escapeHTML(nextTask.title)}</strong><small>${dateLabel(nextTask.due)} · ${escapeHTML(nextTask.priority)} priority</small></div></div>`:"",
+    latestEntry?`<div class="preview-row"><span class="preview-icon">✎</span><div class="preview-row-main"><strong>${escapeHTML(latestEntry.title||"Journal entry")}</strong><small>${dateLabel(latestEntry.date)} · Latest reflection</small></div></div>`:""
+  ].filter(Boolean).join("");
+  const preview=previewRows?`<div class="preview-card"><div class="preview-head"><strong>Today at a glance</strong><span class="pill pill-primary">${done}/${todayTasks.length} tasks</span></div>${previewRows}</div>`:`<div class="preview-card"><div class="preview-head"><strong>Start your day</strong></div><p class="muted preview-empty">Add a book or a task, then everything you do will appear here.</p><div class="preview-row"><button class="button button-primary button-full" data-action="new-book">Add your first book</button></div></div>`;
+
+  const journey=[];
+  if(recentBook)journey.push(journeyCard("▤","Reading",recentBook.title,`Page ${Number(recentBook.currentPage)||0} of ${Number(recentBook.pages)||0}`,actionLink("Continue","library")));
+  if(latestEntry)journey.push(journeyCard("✎","Journal",latestEntry.title||"Your latest reflection",shortText(latestEntry.body,80)||"A thought worth keeping",`<button class="text-link" data-action="edit-entry" data-id="${escapeHTML(latestEntry.id)}">Edit →</button>`));
+  if(activeGoal)journey.push(journeyCard("★","Goal",activeGoal.title,`${Number(activeGoal.progress)||0}% complete · ${goalStatus(activeGoal)}`,`<button class="text-link" data-action="edit-goal" data-id="${escapeHTML(activeGoal.id)}">Update →</button>`));
+  if(nextTask)journey.push(journeyCard("☑","To-Do",nextTask.title,`${dateLabel(nextTask.due)} · ${escapeHTML(nextTask.priority)} priority`,actionLink("Open","todo")));
+  if(!journey.length)journey.push(emptyState("Nothing in progress yet","Add a book, task, or goal to start your journey.","new-book","Add a book"));
+
+  const exploreItems=[
+    {name:"Reading",desc:"Organize your books and track every page.",page:"library",icon:"▤",image:categoryCovers.Productivity.image},
+    {name:"Personal development",desc:"Build habits and grow with intention.",page:"categories",icon:"✦",image:categoryCovers["Personal Growth"].image},
+    {name:"Productivity",desc:"Plan focused days with tasks that matter.",page:"todo",icon:"◷",image:categoryCovers.Productivity.image},
+    {name:"Writing",desc:"Capture reflections and ideas in your journal.",page:"journal",icon:"✎",image:""},
+    {name:"Knowledge",desc:"Read public-domain classics, free.",page:"freebooks",icon:"◇",image:categoryCovers.Learning.image},
+    {name:"Learning resources",desc:"Find new books from Open Library.",page:"discover",icon:"⌕",image:categoryCovers.Technology.image}
+  ];
+  const recommended=[...state.books].reverse().slice(0,4);
+  const feed=[
+    ...state.books.map(b=>({key:0,icon:"▤",title:b.title,meta:`${b.status==="reading"?"Reading":b.status==="completed"?"Completed":"Want to read"} · ${b.category||"Library"}`,date:"Library",page:"library"})),
+    ...state.entries.map(e=>({key:Number(e.updated)||0,icon:"✎",title:e.title||"Journal entry",meta:"Journal reflection",date:dateLabel(e.date),action:"edit-entry",id:e.id})),
+    ...state.tasks.filter(t=>t.updated).map(t=>({key:Number(t.updated)||0,icon:"☑",title:t.title,meta:t.done?"Task completed":"Task updated",date:dateLabel(t.due),page:"todo"})),
+    ...state.goals.map(g=>({key:Number(g.created)||0,icon:"★",title:g.title,meta:g.done?"Goal completed":"Goal created",date:goalStatus(g),page:"goals"}))
+  ].sort((a,b)=>b.key-a.key).slice(0,5);
+
+  return `<section class="hero"><div><p class="eyebrow">WELCOME TO DAYMARK</p><h1>Make today count.</h1><p>Your space to learn, read, plan and grow every day.</p><div class="hero-actions"><button class="button button-primary" data-action="continue-learning">Continue learning</button><button class="button button-secondary" data-page="library">Explore library</button></div></div><div class="hero-visual">${preview}</div></section>
+  <section class="section">${sectionHead("Continue your journey","Pick up where you left off and keep making progress.",actionLink("View library","library"))}<div class="journey-grid">${journey.join("")}</div></section>
+  <section class="section">${sectionHead("Explore Daymark","Everything you need to learn, reflect, and stay on track.")}<div class="explore-grid">${exploreItems.map(item=>`<button class="card content-card explore-card" data-page="${item.page}"><div class="explore-art">${item.image?`<img src="${escapeHTML(item.image)}" alt="" loading="lazy" onerror="this.style.display='none'">`:`<span class="explore-glyph" aria-hidden="true">${escapeHTML(item.icon)}</span>`}</div><div class="explore-body"><h3>${escapeHTML(item.name)}</h3><p>${escapeHTML(item.desc)}</p><span class="text-link">Explore →</span></div></button>`).join("")}</div></section>
+  <section class="section">${sectionHead("Recommended for you","Books from your library, ready when you are.",actionLink("Browse catalog","discover"))}${recommended.length?`<div class="book-grid">${recommended.map((b,i)=>bookCard(b,{category:b.category})).join("")}</div>`:emptyState("Your reading list is empty","Find something new in Discover or add a book you already own.","discover","Discover books","discover")}</section>
+  <section class="section">${sectionHead("Your progress","A simple view of the habits you are building.",actionLink("View statistics","stats"))}<div class="card content-card progress-summary">${progressRow("Reading",`${pagesRead} of ${totalPages} pages`,readingPct)}${progressRow("Tasks today",`${done} of ${todayTasks.length} complete`,taskPct)}${progressRow("Goals",`${doneGoals} of ${state.goals.length} complete`,goalPct)}${progressRow("Journal this week",`${journalDays} of 7 days`,Math.round(journalDays/7*100))}</div></section>
+  <section class="section">${sectionHead("Recent activity","The latest changes across your space.",actionLink("Open journal","journal"))}<div class="card content-card activity-list">${feed.length?feed.map(item=>activityRow(item.icon,item.title,item.meta,item.date,item.action?`<button class="small-btn" data-action="${item.action}" data-id="${escapeHTML(item.id)}">Edit</button>`:actionLink("Open",item.page))).join(""):emptyState("No activity yet","Your books, entries, tasks, and goals will show up here.","new-entry","Write an entry")}</div></section>`;
 }
 function renderLibrary(){
-  const list=state.books.filter(b=>(`${b.title} ${b.author}`.toLowerCase().includes(bookSearch.toLowerCase()))&&(bookStatus==="all"||b.status===bookStatus)&&(bookCategory==="all"||(bookCategory==="Favorites"?b.favorite:b.category===bookCategory)));
-  return `<section class="page-heading"><div><p class="eyebrow">YOUR COLLECTION</p><h1>My library</h1><p class="subtitle">Keep your current reads, future favorites, and finished books together.</p></div><button class="button button-primary" data-action="new-book">＋ Add book</button></section>
-  <div class="toolbar"><input class="field search-field" id="bookSearch" placeholder="Search books or authors..." value="${escapeHTML(bookSearch)}" aria-label="Search books"><select class="field" id="bookStatus" aria-label="Filter by reading status"><option value="all">All statuses</option><option value="reading">Reading</option><option value="planned">Want to read</option><option value="completed">Completed</option></select><button class="button button-secondary" data-action="new-shelf">＋ Shelf</button><button class="button button-secondary" data-page="freebooks">Free Books</button>${bookCategory!=="all"?`<button class="filter-btn active" data-action="clear-category">${escapeHTML(bookCategory)} ×</button>`:""}</div>
-  ${list.length?`<div class="book-grid">${list.map(b=>`<article class="book-card" data-book="${b.id}" tabindex="0" role="button" aria-label="Open ${escapeHTML(b.title)}">${bookCover(b)}<div class="book-info"><strong>${escapeHTML(b.title)}</strong><small>${escapeHTML(b.author)} · ${escapeHTML(b.status==="reading"?"Reading":b.status==="completed"?"Completed":"Want to read")}</small>${b.status==="reading"?`<div class="book-progress"><span style="width:${Math.min(100,Math.round((b.currentPage/Math.max(1,b.pages))*100))}%"></span></div>`:""}</div></article>`).join("")}</div>`:emptyState("No books found","Add a book or change your search filters.","new-book","Add your first book")}`;
+  let list=[...state.books].filter(b=>(`${b.title} ${b.author} ${b.category||""}`.toLowerCase().includes(bookSearch.toLowerCase()))&&(bookStatus==="all"||b.status===bookStatus)&&(bookCategory==="all"||(bookCategory==="Favorites"?b.favorite:b.category===bookCategory)));
+  if(bookSort==="title")list.sort((a,b)=>String(a.title).localeCompare(String(b.title)));
+  if(bookSort==="progress")list.sort((a,b)=>(Number(b.currentPage)/(Number(b.pages)||1))-(Number(a.currentPage)/(Number(a.pages)||1)));
+  if(bookSort==="status")list.sort((a,b)=>String(a.status).localeCompare(String(b.status)));
+  if(bookSort==="recent")list.reverse();
+  const categories=[...new Set(state.books.map(b=>b.category).filter(Boolean))].sort();
+  const filterBar=categories.length?`<div class="filter-bar"><button class="filter-btn ${bookCategory==="all"?"active":""}" data-category="all">All books</button>${categories.map(c=>`<button class="filter-btn ${bookCategory===c?"active":""}" data-category="${escapeHTML(c)}">${escapeHTML(c)}</button>`).join("")}${state.books.some(b=>b.favorite)?`<button class="filter-btn ${bookCategory==="Favorites"?"active":""}" data-category="Favorites">Favorites</button>`:""}</div>`:"";
+  return `${pageHeader("YOUR COLLECTION","My Library","Your personal collection of books and learning resources.",`<button class="button button-primary" data-action="new-book">+ Add book</button>`)}
+  <div class="catalog-banner"><div><h2>${state.books.length} ${state.books.length===1?"book":"books"} on your shelves</h2><p>Reading, reflecting, and growing — one book at a time.</p></div><button class="button button-secondary" data-page="freebooks">Browse free books</button></div>
+  <div class="toolbar"><input class="field search-field" id="bookSearch" placeholder="Search by title, author, or category" value="${escapeHTML(bookSearch)}" aria-label="Search books"><select class="field" id="bookStatus" aria-label="Filter by reading status"><option value="all" ${bookStatus==="all"?"selected":""}>All statuses</option><option value="reading" ${bookStatus==="reading"?"selected":""}>Reading</option><option value="planned" ${bookStatus==="planned"?"selected":""}>Want to read</option><option value="completed" ${bookStatus==="completed"?"selected":""}>Completed</option></select><select class="field" id="bookSort" aria-label="Sort books"><option value="recent" ${bookSort==="recent"?"selected":""}>Recently added</option><option value="title" ${bookSort==="title"?"selected":""}>Title A–Z</option><option value="progress" ${bookSort==="progress"?"selected":""}>Reading progress</option><option value="status" ${bookSort==="status"?"selected":""}>Status</option></select><button class="button button-secondary" data-action="new-shelf">+ Shelf</button></div>
+  ${filterBar}
+  ${list.length?`<div class="book-grid">${list.map(b=>bookCard(b)).join("")}</div>`:emptyState("No books found","Add a book or change your search filters.","new-book","Add your first book")}`;
 }
 function renderJournal(){
-  const entries=[...state.entries].sort((a,b)=>b.updated-a.updated);
-  return `<section class="page-heading"><div><p class="eyebrow">A SPACE FOR YOUR THOUGHTS</p><h1>My journal</h1><p class="subtitle">Collect ideas, notice patterns, and keep the thoughts worth remembering.</p></div><button class="button button-primary" data-action="new-entry">＋ New entry</button></section>
-  <div class="journal-layout"><section><div class="journal-prompt"><p class="eyebrow">A PROMPT FOR TODAY</p><p>What made you feel curious, grateful, or proud today?</p></div><div class="toolbar"><input class="field" id="journalSearch" placeholder="Search your entries..." aria-label="Search journal entries"></div><div class="journal-list" id="journalList">${entries.length?entries.map(entryCard).join(""):emptyState("Your story starts here","Write your first entry.","new-entry","Write an entry")}</div></section>
-  <aside class="panel"><p class="eyebrow">YOUR WRITING SPACE</p><h2>Write freely.</h2><p class="subtitle"></p><div class="section"><div class="stat-top"><span>Entries written</span><strong>${state.entries.length}</strong></div><div class="stat-top" style="margin-top:12px"><span>Words captured</span><strong>${state.entries.reduce((n,e)=>n+(e.body.trim()?e.body.trim().split(/\\s+/).length:0),0)}</strong></div></div><div class="form-stack" style="margin-top:24px"><button class="button button-secondary" style="width:100%" data-action="export-journal">Export journal</button><button class="button button-secondary" style="width:100%" data-action="import-journal">Import journal</button></div></aside></div>`;
+  const entries=[...state.entries].sort((a,b)=>(b.updated||0)-(a.updated||0));
+  const words=state.entries.reduce((n,e)=>n+(e.body&&e.body.trim()?e.body.trim().split(/\s+/).length:0),0);
+  return `${pageHeader("YOUR WRITING SPACE","Journal","Collect ideas, notice patterns, and keep the thoughts worth remembering.",`<button class="button button-primary" data-action="new-entry">+ New entry</button>`)}
+  <div class="journal-layout"><section>
+    <div class="prompt-card"><p class="eyebrow">A PROMPT FOR TODAY</p><p>What made you feel curious, grateful, or proud today?</p></div>
+    <div class="toolbar"><input class="field search-field" id="journalSearch" placeholder="Search your entries" aria-label="Search journal entries"></div>
+    <div class="journal-list" id="journalList">${entries.length?entries.map(entryCard).join(""):emptyState("Your story starts here","A single entry is enough to begin. Write whatever is on your mind.","new-entry","Write an entry")}</div>
+  </section>
+  <aside class="card content-card side-panel"><div><p class="eyebrow">YOUR WRITING SPACE</p><h2>Write freely.</h2></div><div><div class="side-stat"><span>Entries written</span><strong>${state.entries.length}</strong></div><div class="side-stat"><span>Words captured</span><strong>${words.toLocaleString()}</strong></div></div><div class="form-stack"><button class="button button-secondary button-full" data-action="export-journal">Export journal</button><button class="button button-secondary button-full" data-action="import-journal">Import journal</button><button class="button button-primary button-full" data-action="new-entry">Write today's entry</button></div></aside></div>`;
 }
-function entryCard(e){const img=e.image?`<img class="entry-img" src="${escapeHTML(e.image)}" alt="Entry photo" loading="lazy" onerror="this.style.display='none'">`:"";return `<article class="journal-card" data-entry-card="${e.id}">${img}<div class="card-meta"><span>${dateLabel(e.date)} · ${new Date(e.updated).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"})}</span><div class="card-actions"><button class="small-btn" data-action="edit-entry" data-id="${e.id}">Edit</button><button class="small-btn" data-action="delete-entry" data-id="${e.id}">Delete</button></div></div><h3 style="margin-top:12px">${escapeHTML(e.title||"Untitled reflection")}</h3><p>${escapeHTML(e.body.length>260?e.body.slice(0,260)+"…":e.body)}</p>${e.tag?`<span class="pill">${escapeHTML(e.tag)}</span>`:""}</article>`;}
+function entryCard(e){const img=e.image?`<img class="entry-img" src="${escapeHTML(e.image)}" alt="Entry photo" loading="lazy" onerror="this.style.display='none'">`:"";const time=e.updated?new Date(e.updated).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"}):"";return `<article class="card journal-card" data-entry-card="${e.id}">${img}<div class="card-meta"><span>${dateLabel(e.date)}${time?` · ${time}`:""}</span><div class="card-actions"><button class="small-btn" data-action="edit-entry" data-id="${e.id}">Edit</button><button class="small-btn" data-action="delete-entry" data-id="${e.id}">Delete</button></div></div><h3>${escapeHTML(e.title||"Untitled reflection")}</h3><p>${escapeHTML(e.body.length>260?e.body.slice(0,260)+"…":e.body)}</p>${e.tag?`<span class="pill pill-primary">${escapeHTML(e.tag)}</span>`:""}</article>`;}
 function renderTodo(){
   const all=[...state.tasks].sort((a,b)=>(a.due||"9999").localeCompare(b.due||"9999"));
   const tasks=all.filter(t=>taskFilter==="all"||(taskFilter==="today"&&t.due===todayISO())||(taskFilter==="upcoming"&&t.due>todayISO()&&!t.done)||(taskFilter==="completed"&&t.done));
   const today=state.tasks.filter(t=>t.due===todayISO()),done=today.filter(t=>t.done).length;
-  return `<section class="page-heading"><div><p class="eyebrow">MAKE ROOM FOR WHAT MATTERS</p><h1>Today's to-do</h1><p class="subtitle">${new Date().toLocaleDateString(undefined,{weekday:"long",month:"long",day:"numeric"})} · One thing at a time.</p></div><button class="button button-primary" data-action="new-task">＋ Add task</button></section>
-  <div class="todo-summary"><div class="todo-progress"><p class="eyebrow">DAILY PROGRESS</p><h2>${done} of ${today.length} tasks done</h2><p>${today.length&&done===today.length?"Everything on today's list is complete. Well done.":`${Math.max(0,today.length-done)} tasks left on today's list.`}</p><div class="progress-track"><div class="progress-fill" style="width:${today.length?done/today.length*100:0}%"></div></div></div><article class="stat-card"><div class="stat-top"><span>All tasks</span><span class="stat-mark">☑</span></div><div class="stat-number">${state.tasks.length}</div><p class="subtitle">${state.tasks.filter(t=>t.done).length} completed in total</p><button class="text-button" data-action="new-task">Plan another task →</button></article></div>
-  <div class="section-heading"><h2>Your tasks</h2><span class="pill">${tasks.length} shown</span></div><div class="task-filters">${[["all","All"],["today","Today"],["upcoming","Upcoming"],["completed","Completed"]].map(([id,label])=>`<button class="filter-btn ${taskFilter===id?"active":""}" data-task-filter="${id}">${label}</button>`).join("")}</div>
-  <div class="task-list">${tasks.length?tasks.map(t=>`<article class="task-card ${t.done?"done":""}"><input class="task-check" type="checkbox" data-toggle-task="${t.id}" ${t.done?"checked":""} aria-label="Mark ${escapeHTML(t.title)} complete"><div class="task-main"><strong>${escapeHTML(t.title)}</strong><small>${escapeHTML(t.category||"General")} · ${dateLabel(t.due)}${t.description?` · ${escapeHTML(t.description)}`:""}</small></div><span class="priority priority-${t.priority}">${escapeHTML(t.priority)}</span><button class="small-btn" data-action="edit-task" data-id="${t.id}" aria-label="Edit task">Edit</button><button class="small-btn" data-action="delete-task" data-id="${t.id}" aria-label="Delete task">×</button></article>`).join(""):emptyState("Nothing on this list","Add a task when you're ready to plan your next step.","new-task","Add task")}</div>`;
+  const completed=state.tasks.filter(t=>t.done).length;
+  const pct=today.length?Math.round(done/today.length*100):0;
+  return `${pageHeader("MAKE ROOM FOR WHAT MATTERS","To-Do",`${new Date().toLocaleDateString(undefined,{weekday:"long",month:"long",day:"numeric"})} · One thing at a time.`,`<button class="button button-primary" data-action="new-task">+ Add task</button>`)}
+  <div class="todo-summary"><div class="card content-card summary-panel"><p class="eyebrow">DAILY PROGRESS</p><h2>${done} of ${today.length} tasks done</h2><p>${today.length&&done===today.length?"Everything on today's list is complete. Well done.":`${Math.max(0,today.length-done)} tasks left on today's list.`}</p><div class="progress-track"><div class="progress-fill" style="width:${pct}%"></div></div></div><div class="card content-card summary-panel"><p class="eyebrow">ALL TASKS</p><h2>${state.tasks.length}</h2><p>${completed} completed in total</p><div class="progress-track"><div class="progress-fill" style="width:${state.tasks.length?Math.round(completed/state.tasks.length*100):0}%"></div></div><div class="summary-action"><button class="button button-secondary" data-action="new-task">Plan another task</button></div></div></div>
+  ${sectionHead("Your tasks","",`<span class="pill">${tasks.length} shown</span>`)}
+  <div class="filter-bar">${[["all","All"],["today","Today"],["upcoming","Upcoming"],["completed","Completed"]].map(([id,label])=>`<button class="filter-btn ${taskFilter===id?"active":""}" data-task-filter="${id}">${label}</button>`).join("")}</div>
+  <div class="task-list">${tasks.length?tasks.map(t=>`<article class="task-row ${t.done?"done":""}"><input class="task-check" type="checkbox" data-toggle-task="${t.id}" ${t.done?"checked":""} aria-label="Mark ${escapeHTML(t.title)} complete"><div class="task-main"><strong>${escapeHTML(t.title)}</strong><small>${escapeHTML(t.category||"General")} · ${dateLabel(t.due)}${t.description?` · ${escapeHTML(t.description)}`:""}</small></div><span class="priority priority-${escapeHTML(t.priority||"medium")}">${escapeHTML(t.priority||"medium")}</span><div class="task-actions"><button class="small-btn" data-action="edit-task" data-id="${t.id}" aria-label="Edit task">Edit</button><button class="small-btn" data-action="delete-task" data-id="${t.id}" aria-label="Delete task">Delete</button></div></article>`).join(""):emptyState("Nothing on this list","Add a task when you're ready to plan your next step.","new-task","Add task")}</div>`;
 }
 function goalDaysLeft(goal){if(!goal.due)return null;return Math.ceil((new Date(`${goal.due}T12:00:00`)-new Date())/86400000);}
 function goalStatus(goal){const days=goalDaysLeft(goal);if(goal.done)return "Completed";if(days===null)return "No deadline";if(days<0)return `${Math.abs(days)} ${Math.abs(days)===1?"day":"days"} overdue`;if(days===0)return "Due today";return `${days} ${days===1?"day":"days"} left`;}
 function renderGoals(){
   const list=[...state.goals].sort((a,b)=>Number(a.done)-Number(b.done)||(a.due||"9999").localeCompare(b.due||"9999"));
   const done=list.filter(g=>g.done).length,active=list.length-done,dueSoon=list.filter(g=>!g.done&&g.due&&goalDaysLeft(g)<=7).length;
-  return `<section class="page-heading"><div><p class="eyebrow">TURN INTENTIONS INTO ACTION</p><h1>My goals</h1><p class="subtitle">Give the things that matter a target, then take one step at a time.</p></div><button class="button button-primary" data-action="new-goal">＋ Add goal</button></section>
-  <div class="grid stats-grid"><article class="stat-card"><div class="stat-top"><span>All goals</span><span class="stat-mark">★</span></div><div class="stat-number">${list.length}</div><small class="subtitle">On your list</small></article><article class="stat-card"><div class="stat-top"><span>In progress</span><span class="stat-mark">↗</span></div><div class="stat-number">${active}</div><small class="subtitle">Still moving</small></article><article class="stat-card"><div class="stat-top"><span>Completed</span><span class="stat-mark">✓</span></div><div class="stat-number">${done}</div><small class="subtitle">Goals achieved</small></article><article class="stat-card"><div class="stat-top"><span>Due soon</span><span class="stat-mark">◷</span></div><div class="stat-number">${dueSoon}</div><small class="subtitle">Next 7 days</small></article></div>
-  <section class="section"><div class="section-heading"><h2>Your goals</h2><span class="pill">${list.length} total</span></div><div class="task-list">${list.length?list.map(goalCard).join(""):emptyState("No goals yet","Add a goal to give your next steps a direction.","new-goal","Add your first goal")}</div></section>`;
+  return `${pageHeader("TURN INTENTIONS INTO ACTION","Goals","Give the things that matter a target, then take one step at a time.",`<button class="button button-primary" data-action="new-goal">+ Add goal</button>`)}
+  <div class="kpi-grid">${[["All goals",list.length,"On your list"],["In progress",active,"Still moving"],["Completed",done,"Goals achieved"],["Due soon",dueSoon,"Next 7 days"]].map(([label,value,note])=>`<article class="card kpi-card"><div class="kpi-label">${label}</div><div class="kpi-value">${value}</div><small>${note}</small></article>`).join("")}</div>
+  <section class="section">${sectionHead("Your goals","",`<span class="pill">${list.length} total</span>`)}<div class="goal-grid">${list.length?list.map(goalCard).join(""):emptyState("No goals yet","Add a goal to give your next steps a direction.","new-goal","Add your first goal")}</div></section>`;
 }
 function goalCard(g){
-  return `<article class="task-card ${g.done?"done":""}"><div class="task-main"><strong>${escapeHTML(g.title)}</strong><small>${escapeHTML(g.description||"No description")} · <span data-goal-status="${g.id}">${goalStatus(g)}</span></small>${typeof g.progress==="number"?`<div class="progress-track"><div class="progress-fill" style="width:${Math.min(100,Math.max(0,g.progress))}%"></div></div>`:""}</div><span class="pill">${g.progress||0}%</span><button class="small-btn" data-action="toggle-goal" data-id="${g.id}">${g.done?"Undo":"Done"}</button><button class="small-btn" data-action="edit-goal" data-id="${g.id}">Edit</button><button class="small-btn" data-action="delete-goal" data-id="${g.id}" aria-label="Delete goal">×</button></article>`;
+  const pct=Math.min(100,Math.max(0,Number(g.progress)||0));
+  return `<article class="card content-card goal-card ${g.done?"done":""}"><div class="goal-head"><div><h3>${escapeHTML(g.title)}</h3><p>${escapeHTML(g.description||"No description yet")}</p></div><div class="goal-value"><strong>${pct}%</strong><small data-goal-status="${g.id}">${goalStatus(g)}</small></div></div><div class="progress-track"><div class="progress-fill" style="width:${pct}%"></div></div><div class="goal-footer"><span class="pill ${g.done?"pill-success":"pill-primary"}">${g.done?"Completed":"In progress"}</span><div class="card-actions"><button class="small-btn" data-action="toggle-goal" data-id="${g.id}">${g.done?"Undo":"Mark done"}</button><button class="small-btn" data-action="edit-goal" data-id="${g.id}">Update</button><button class="small-btn" data-action="delete-goal" data-id="${g.id}" aria-label="Delete goal">Delete</button></div></div></article>`;
 }
 function goalForm(goal={}){
   openModal(goal.id?"Edit goal":"Add a goal",`<form id="goalForm" class="form-stack">${formField("Goal","goalTitle",goal.title||"","text",true)}<div class="form-field"><label for="goalDescription">Description</label><textarea class="field" id="goalDescription" name="description" placeholder="Why does this matter?">${escapeHTML(goal.description||"")}</textarea></div><div class="form-row">${formField("Target date","goalDue",goal.due||"","date")}<div class="form-field"><label for="goalProgress">Progress (%)</label><input class="field" id="goalProgress" type="number" min="0" max="100" value="${Number(goal.progress)||0}"></div></div><div class="form-actions"><button type="button" class="button button-secondary" id="cancelForm">Cancel</button><button type="submit" class="button button-primary">Save</button></div></form>`);
@@ -481,8 +570,11 @@ function checkGoalAlerts(){
   });
 }
 function renderCategories(){
-  const icons=["◷","✦","⌘","▤","◇","↗","♡","★"],colors=["#fff0bd","#e8ddff","#dceefa","#ffe0d1","#e8e0d0","#dcefe5","#ffe0e7","#fff0bd"];
-  return `<section class="page-heading"><div><p class="eyebrow">MAKE IT YOURS</p><h1>Categories</h1><p class="subtitle">Find the right shelf for the things you want to explore.</p></div><button class="button button-primary" data-action="new-shelf">＋ Add shelf</button></section><div class="grid category-grid">${categoryNames.map((name,i)=>`<article class="category-card" data-category="${escapeHTML(name)}"><div class="category-blob" style="background:${colors[i]}">${icons[i]}</div><h3>${escapeHTML(name)}</h3><p>${state.books.filter(b=>name==="Favorites"?b.favorite:b.category===name).length} books</p></article>`).join("")}${state.shelves.filter(s=>!categoryNames.includes(s.name)).map(s=>`<article class="category-card" data-category="${escapeHTML(s.category)}"><div class="category-blob" style="background:#e8ddff">▤</div><h3>${escapeHTML(s.name)}</h3><p>${state.books.filter(b=>b.category===s.category).length} books</p></article>`).join("")}</div>`;
+  const icons=["◷","✦","⌘","▤","◇","↗","♡","★"];
+  const builtIn=categoryNames.map((name,i)=>({name,icon:icons[i]}));
+  const custom=state.shelves.filter(s=>!categoryNames.includes(s.name)).map(s=>({name:s.name,category:s.category,icon:"▤"}));
+  return `${pageHeader("MAKE IT YOURS","Categories","Find the right shelf for the things you want to explore.",`<button class="button button-primary" data-action="new-shelf">+ Add shelf</button>`)}
+  <div class="category-grid">${[...builtIn,...custom].map(item=>{const category=item.category||item.name;const count=state.books.filter(b=>category==="Favorites"?b.favorite:b.category===category).length;return `<article class="card content-card category-card" data-category="${escapeHTML(category)}"><div class="category-icon" aria-hidden="true">${escapeHTML(item.icon)}</div><h3>${escapeHTML(item.name)}</h3><p>${count} ${count===1?"book":"books"}</p></article>`;}).join("")}</div>`;
 }
 function renderStats(){
   const books=state.books,tasks=state.tasks,entries=state.entries;
@@ -496,76 +588,53 @@ function renderStats(){
   const maxDay=Math.max(1,...days.map(d=>d.count));
   const categories=categoryNames.map(name=>({name,count:books.filter(b=>name==="Favorites"?b.favorite:b.category===name).length})).filter(c=>c.count>0).sort((a,b)=>b.count-a.count);
   const maxCat=Math.max(1,...categories.map(c=>c.count));
-  return `<section class="page-heading"><div><p class="eyebrow">SMALL STEPS ADD UP</p><h1>Your progress</h1><p class="subtitle">A clear view of your reading, reflection, and daily follow-through.</p></div><span class="pill">Updated ${today.toLocaleDateString(undefined,{month:"long",day:"numeric",year:"numeric"})}</span></section>
-  <div class="stats-hero">
-    <article class="kpi-card"><span class="kpi-icon">▤</span><div class="kpi-value">${books.length}</div><div class="kpi-label">Books in library</div><small>${reading} reading · ${planned} planned</small></article>
-    <article class="kpi-card"><span class="kpi-icon">✓</span><div class="kpi-value">${completedBooks}</div><div class="kpi-label">Books completed</div><small>${readingPct}% of pages read</small></article>
-    <article class="kpi-card"><span class="kpi-icon">☑</span><div class="kpi-value">${completedTasks}</div><div class="kpi-label">Tasks completed</div><small>${taskPct}% completion rate</small></article>
-    <article class="kpi-card"><span class="kpi-icon">✎</span><div class="kpi-value">${entries.length}</div><div class="kpi-label">Journal entries</div><small>${words.toLocaleString()} words captured</small></article>
-  </div>
-  <div class="stats-panels">
-    <section class="panel chart-card"><div class="section-heading"><h2>Reading progress</h2><span class="pill">${readingPct}%</span></div><div class="donut" style="--value:${readingPct}"><div class="donut-center"><strong>${readingPct}%</strong><span>of pages</span></div></div><div class="legend"><div class="legend-row"><span><i class="legend-dot"></i>Pages read</span><strong>${readPages.toLocaleString()}</strong></div><div class="legend-row"><span><i class="legend-dot muted"></i>Pages remaining</span><strong>${Math.max(0,totalPages-readPages).toLocaleString()}</strong></div></div></section>
-    <section class="panel chart-card"><div class="section-heading"><h2>Task completion</h2><span class="pill">${taskPct}%</span></div><div class="metric-row"><div class="metric-top"><span>Completed</span><strong>${completedTasks} / ${tasks.length}</strong></div><div class="metric-track"><div class="metric-fill" style="width:${taskPct}%"></div></div></div><div class="metric-row"><div class="metric-top"><span>Still open</span><strong>${tasks.length-completedTasks}</strong></div><div class="metric-track"><div class="metric-fill navy" style="width:${tasks.length?Math.round((tasks.length-completedTasks)/tasks.length*100):0}%"></div></div></div><div class="legend" style="margin-top:20px"><div class="legend-row"><span><i class="legend-dot"></i>Completed</span><strong>${completedTasks}</strong></div><div class="legend-row"><span><i class="legend-dot muted"></i>Open</span><strong>${tasks.length-completedTasks}</strong></div></div></section>
-  </div>
-  <section class="panel chart-card" style="margin-bottom:18px"><div class="section-heading"><h2>Last 7 days</h2><span class="subtitle">Entries and completed tasks</span></div><div class="week-chart">${days.map(d=>`<div class="week-col"><div class="week-bar" style="height:${d.count?Math.max(8,Math.round(d.count/maxDay*100)):2}%"><span>${d.count}</span></div><small>${d.label}</small></div>`).join("")}</div></section>
-  <section class="panel chart-card"><div class="section-heading"><h2>Library by category</h2><span class="subtitle">${categories.length} active</span></div>${categories.length?`<div class="category-bars">${categories.map(c=>`<div class="category-bar-row"><div class="category-bar-top"><span>${escapeHTML(c.name)}</span><span>${c.count} ${c.count===1?"book":"books"}</span></div><div class="category-bar-track"><div class="category-bar-fill" style="width:${Math.round(c.count/maxCat*100)}%"></div></div></div>`).join("")}</div>`:`<p class="stats-empty">Add books to see how your library is distributed.</p>`}</section>`;
+  return `${pageHeader("SMALL STEPS ADD UP","Your progress","A clear view of your reading, reflection, and daily follow-through.",`<span class="pill">Updated ${today.toLocaleDateString(undefined,{month:"long",day:"numeric",year:"numeric"})}</span>`)}
+  <div class="kpi-grid">${[["Books in library",books.length,`${reading} reading · ${planned} planned`],["Books completed",completedBooks,`${readingPct}% of pages read`],["Tasks completed",completedTasks,`${taskPct}% completion rate`],["Journal entries",entries.length,`${words.toLocaleString()} words captured`]].map(([label,value,note])=>`<article class="card kpi-card"><div class="kpi-label">${label}</div><div class="kpi-value">${value}</div><small>${escapeHTML(note)}</small></article>`).join("")}</div>
+  <div class="stats-grid section"><div class="compact-head">${sectionHead("Reading progress","",`<span class="pill pill-primary">${readingPct}%</span>`)}<div class="card content-card">${progressRow("Pages read",`${readPages.toLocaleString()} of ${totalPages.toLocaleString()}`,readingPct)}<p class="tiny muted remaining-note">${Math.max(0,totalPages-readPages).toLocaleString()} pages remaining</p></div></div><div class="compact-head">${sectionHead("Task completion","",`<span class="pill pill-primary">${taskPct}%</span>`)}<div class="card content-card">${progressRow("Completed",`${completedTasks} of ${tasks.length}`,taskPct)}${progressRow("Still open",`${tasks.length-completedTasks}`,tasks.length?Math.round((tasks.length-completedTasks)/tasks.length*100):0)}</div></div></div>
+  <section class="section">${sectionHead("Last 7 days","Entries and completed tasks")}<div class="card content-card"><div class="week-chart">${days.map(d=>`<div class="week-col"><div class="week-bar" style="height:${d.count?Math.max(8,Math.round(d.count/maxDay*100)):2}%"><span>${d.count}</span></div><small>${d.label}</small></div>`).join("")}</div></div></section>
+  <section class="section">${sectionHead("Library by category",`${categories.length} active`)}<div class="card content-card">${categories.length?`<div class="category-bars">${categories.map(c=>`<div class="category-bar-row"><div class="category-bar-top"><span>${escapeHTML(c.name)}</span><span>${c.count} ${c.count===1?"book":"books"}</span></div><div class="metric-track"><div class="metric-fill" style="width:${Math.round(c.count/maxCat*100)}%"></div></div></div>`).join("")}</div>`:`<p class="muted category-empty">Add books to see how your library is distributed.</p>`}</div></section>`;
 }
 function renderSettings(){
   const notif="Notification" in window?Notification.permission:"unsupported";
   const notifLabel=notif==="granted"?"Enabled":notif==="denied"?"Blocked":notif==="unsupported"?"Not supported":"Not requested";
-  return `<section class="page-heading"><div><p class="eyebrow">MAKE YOUR SPACE YOURS</p><h1>Settings</h1><p class="subtitle">Personalize your journal and keep your data safe.</p></div></section>
+  return `${pageHeader("MAKE YOUR SPACE YOURS","Settings","Personalize your journal and keep your data safe.")}
   <div class="settings-grid">
-    <section class="settings-group"><div class="settings-group-head"><span class="group-icon">◉</span><div><h2>Profile</h2><p>How your space greets you</p></div></div>
+    <section class="card content-card settings-group"><div class="settings-group-head"><span class="group-icon">◉</span><div><h2>Profile</h2><p>How your space greets you</p></div></div>
       <div class="setting-row"><span class="setting-icon">Aa</span><div class="setting-text"><strong>Your name</strong><p>Used in your home greeting</p></div><input class="field setting-control" id="profileName" value="${escapeHTML(state.profile.name)}" aria-label="Your name"></div>
       <div class="setting-row"><span class="setting-icon">◎</span><div class="setting-text"><strong>Daily reading goal</strong><p>Pages to aim for each day</p></div><input class="field setting-control" type="number" min="1" max="500" id="readingGoal" value="${state.profile.readingGoal}" aria-label="Daily reading goal"></div>
       <div class="setting-row"><span class="setting-icon">✎</span><div class="setting-text"><strong>Journal preference</strong><p>How you like to journal</p></div><select class="field setting-control" id="settingsJournalPref"><option value="">Not set</option>${["Free writing","Guided prompts","Mood check-ins","A combination"].map(p=>`<option ${p===state.onboarding.journalPreference?"selected":""}>${p}</option>`).join("")}</select></div>
       <div class="setting-row"><span class="setting-icon">🎯</span><div class="setting-text"><strong>Your goals</strong><p>${(state.onboarding.goals||[]).length?(state.onboarding.goals||[]).join(", "):"Not set"}</p></div></div>
       <div class="setting-row"><span class="setting-icon">↩</span><div class="setting-text"><strong>Edit onboarding preferences</strong><p>Re-run setup to change your name, goals, or journal style</p></div><button class="button button-secondary" data-action="onboard-edit">Edit preferences</button></div>
     </section>
-    <section class="settings-group"><div class="settings-group-head"><span class="group-icon">◐</span><div><h2>Preferences</h2><p>Appearance and reminders</p></div></div>
+    <section class="card content-card settings-group"><div class="settings-group-head"><span class="group-icon">◐</span><div><h2>Preferences</h2><p>Appearance and reminders</p></div></div>
       <div class="setting-row"><span class="setting-icon">◐</span><div class="setting-text"><strong>Appearance</strong><p>${state.settings.theme==="dark"?"Dark theme is on":"Light theme is on"}</p></div><button class="button button-secondary" id="settingsTheme">${state.settings.theme==="dark"?"Use light theme":"Use dark theme"}</button></div>
       <div class="setting-row"><span class="setting-icon">◔</span><div class="setting-text"><strong>Notifications</strong><p>${notifLabel}</p></div><button class="button button-secondary" id="enableNotif">Enable notifications</button></div>
     </section>
-    <section class="settings-group"><div class="settings-group-head"><span class="group-icon">↕</span><div><h2>Your data</h2><p>Back up, move, or share</p></div></div>
+    <section class="card content-card settings-group"><div class="settings-group-head"><span class="group-icon">↕</span><div><h2>Your data</h2><p>Back up, move, or share</p></div></div>
       <div class="setting-row"><span class="setting-icon">↧</span><div class="setting-text"><strong>Export everything</strong><p>Download a full JSON backup</p></div><button class="button button-secondary" data-action="export">Export</button></div>
       <div class="setting-row"><span class="setting-icon">↥</span><div class="setting-text"><strong>Import everything</strong><p>Restore from a backup file</p></div><button class="button button-secondary" data-action="import">Choose file</button></div>
       <div class="setting-row"><span class="setting-icon">↗</span><div class="setting-text"><strong>Share</strong><p>Invite someone to your space</p></div><button class="button button-secondary" data-action="share">Share</button></div>
     </section>
-    <section class="settings-group danger"><div class="settings-group-head"><span class="group-icon">!</span><div><h2>Danger zone</h2><p>This cannot be undone</p></div></div>
+    <section class="card content-card settings-group danger"><div class="settings-group-head"><span class="group-icon">!</span><div><h2>Danger zone</h2><p>This cannot be undone</p></div></div>
       <div class="setting-row"><span class="setting-icon">⟲</span><div class="setting-text"><strong>Reset all data</strong><p>Delete books, tasks, and entries</p></div><button class="button button-danger" data-action="reset">Reset</button></div>
     </section>
   </div>
-  <div class="settings-actions"><p>Save to apply your name and reading goal across the journal.</p><button class="button button-primary" data-action="save-settings">Save changes</button></div>`;
+  <div class="card content-card settings-actions"><p>Save to apply your name and reading goal across the journal.</p><button class="button button-primary" data-action="save-settings">Save changes</button></div>`;
 }
 function renderDocs(){
-  return `<section class="page-heading"><div><p class="eyebrow">GETTING STARTED</p><h1>How to use Daymark JOURNAL</h1><p class="subtitle">A quick guide to your books, thoughts, and daily goals.</p></div></section>
-  <section class="section"><div class="section-heading"><h2>1. Build your library</h2></div>
-    <p>Go to Library and tap <strong>＋ Add book</strong>. Enter the title, author, category, and page count. You can upload your own cover image; if you skip it, a cover matching the category is used. Your book then shows on the matching shelf on Home.</p>
-  </section>
-  <section class="section"><div class="section-heading"><h2>2. Organize with shelves</h2></div>
-    <p>Shelves group books by category such as Productivity, Fiction, or Technology. Tap a shelf on Home to jump to that category in the library. Create your own shelves from Library using <strong>＋ Shelf</strong>.</p>
-  </section>
-  <section class="section"><div class="section-heading"><h2>3. Track your reading</h2></div>
-    <p>Open any book to update your current page. Mark it complete when you finish. Progress appears on the book card and in your Stats.</p>
-  </section>
-  <section class="section"><div class="section-heading"><h2>4. Write in your journal</h2></div>
-    <p>Tap <strong>＋ New entry</strong> to capture a reflection. Add a title, a tag, and optionally attach a photo. Entries show newest first and count toward your Stats.</p>
-  </section>
-  <section class="section"><div class="section-heading"><h2>5. Manage tasks and goals</h2></div>
-    <p>Add tasks with due dates and priorities, then check them off as you complete them. Add longer-term goals with target dates and track progress as a percentage.</p>
-  </section>
-  <section class="section"><div class="section-heading"><h2>6. Keep your data safe</h2></div>
-    <p>In Settings you can export your journal as a JSON backup, import a backup, update your name, or switch themes. Your data is saved locally in your browser.</p>
-  </section>
-  <section class="section"><div class="section-heading"><h2>7. Browse Get Inspired and Free Books</h2></div>
-    <p>Use the <strong>Get Inspired</strong> menu to open Discover or Free Books. Discover shows recommendations from Open Library and loads more as you scroll or tap <strong>Load more recommendations</strong>. Free Books shows public-domain classics; search, filter by category, download EPUB, Kindle, PDF when available, or plain text, or tap <strong>Read Now</strong> to read in the app. The catalog also loads more automatically as you reach the end of the list.</p>
-  </section>
-  <section class="section"><div class="section-heading"><h2>8. Navigate the app</h2></div>
-    <p>The top navigation keeps Home and Library close by. <strong>Get Inspired</strong> contains Discover and Free Books, while <strong>Personal Workspace</strong> contains Journal, To Do, and Goals. On phones and installed PWAs, the menu button opens the same grouped navigation, plus Categories, Statistics, Docs, and Settings. Selecting any item closes the menu and takes you straight to that page.</p>
-  </section>
-  <section class="section"><div class="section-heading"><h2>9. Install the app</h2></div>
-    <p>Tap <strong>Get App</strong> in the top bar. On supported Android and desktop browsers, this opens the native install prompt so Daymark can be added to your home screen or app drawer. If your browser does not offer a native prompt, the app shows step-by-step installation instructions instead. Installation requires HTTPS; once installed, Daymark opens in its own window and works offline after the first visit.</p>
-  </section>`;
+  const topics=[["library","Build your library"],["shelves","Organize with shelves"],["reading","Track your reading"],["journal","Write in your journal"],["workspace","Tasks and goals"],["data","Keep your data safe"],["discover","Discover and free books"],["navigation","Navigate the app"],["install","Install the app"]];
+  return `${pageHeader("GETTING STARTED","How to use Daymark","A quick guide to your books, thoughts, and daily goals.")}
+  <div class="docs-layout"><nav class="card content-card docs-nav" aria-label="Documentation sections"><strong>On this page</strong>${topics.map(([id,label])=>`<button data-scroll="doc-${id}">${escapeHTML(label)}</button>`).join("")}</nav><div>
+    <article class="card content-card doc-section" id="doc-library"><span class="eyebrow">1 · LIBRARY</span><h2>Build your library</h2><p>Go to Library and select <strong>Add book</strong>. Enter the title, author, category, and page count. You can upload your own cover image; if you skip it, a cover matching the category is used. Your book then shows in your library and on the home page.</p></article>
+    <article class="card content-card doc-section" id="doc-shelves"><span class="eyebrow">2 · SHELVES</span><h2>Organize with shelves</h2><p>Shelves group books by category such as Productivity, Fiction, or Technology. Select a category filter to jump to those books in the library. Create your own shelf from Library using <strong>Shelf</strong>.</p></article>
+    <article class="card content-card doc-section" id="doc-reading"><span class="eyebrow">3 · READING</span><h2>Track your reading</h2><p>Open any book to update your current page. Mark it complete when you finish. Progress appears on the book card and in Stats.</p></article>
+    <article class="card content-card doc-section" id="doc-journal"><span class="eyebrow">4 · JOURNAL</span><h2>Write in your journal</h2><p>Select <strong>New entry</strong> to capture a reflection. Add a title, a tag, and optionally attach a photo. Entries show newest first and count toward your Stats.</p></article>
+    <article class="card content-card doc-section" id="doc-workspace"><span class="eyebrow">5 · WORKSPACE</span><h2>Tasks and goals</h2><p>Add tasks with due dates and priorities, then check them off as you complete them. Add longer-term goals with target dates and track progress as a percentage.</p></article>
+    <article class="card content-card doc-section" id="doc-data"><span class="eyebrow">6 · DATA</span><h2>Keep your data safe</h2><p>In Settings you can export your journal as a JSON backup, import a backup, update your name, or switch themes. Your data is saved locally in your browser.</p></article>
+    <article class="card content-card doc-section" id="doc-discover"><span class="eyebrow">7 · DISCOVER</span><h2>Discover and free books</h2><p>Discover shows recommendations from Open Library; browse categories, search the results, and save books to your library. Free Books shows public-domain classics; search, filter by topic, download EPUB, Kindle, PDF when available, or plain text, or select <strong>Read Now</strong> to read in the app.</p></article>
+    <article class="card content-card doc-section" id="doc-navigation"><span class="eyebrow">8 · NAVIGATION</span><h2>Navigate the app</h2><p>The top navigation keeps Home and Library close by. Explore contains Discover and Free Books, while Workspace contains Journal, To-Do, and Goals. On phones, the menu button opens the grouped navigation, and the bottom bar keeps your main pages close.</p></article>
+    <article class="card content-card doc-section" id="doc-install"><span class="eyebrow">9 · INSTALL</span><h2>Install the app</h2><p>Select <strong>Get App</strong> in the top bar. On supported browsers, this opens the native install prompt so Daymark can be added to your home screen or app drawer. If your browser does not offer a native prompt, Daymark shows step-by-step instructions instead.</p></article>
+  </div></div>`;
 }
 function renderOnboardingFlow(){
   $("#onboarding").innerHTML=renderOnboarding(onboardingStep);
@@ -629,10 +698,11 @@ function completeOnboarding(){
   state.settings.onboarded=true;
   if(!state.profile.name)state.profile.name="Daymark";
   persist();
+  updateProfileBadge();
   $("#onboarding").hidden=true;
   $("#appShell").hidden=false;
   renderPage();
-  showToast("Welcome to Daymark, "+escapeHTML(state.profile.name)+"!");
+  showToast(`Welcome to Daymark, ${state.profile.name}!`);
 }
 async function fetchDiscover(cat,force=false,append=false){
   const target=cat||discoverCategory;
@@ -727,10 +797,14 @@ async function fetchDiscover(cat,force=false,append=false){
 }function bindPageEvents(){
   $("#bookSearch")?.addEventListener("input",e=>{bookSearch=e.target.value;const pos=e.target.selectionStart;renderPage();const field=$("#bookSearch");field.focus();field.setSelectionRange(pos,pos);});
   $("#bookStatus")?.addEventListener("change",e=>{bookStatus=e.target.value;renderPage();$("#bookStatus").value=bookStatus;});
+  $("#bookSort")?.addEventListener("change",e=>{bookSort=e.target.value;renderPage();$("#bookSort").value=bookSort;});
+  $("#discoverSearch")?.addEventListener("input",e=>{const q=e.target.value.trim().toLowerCase();$$("[data-discover-idx]").forEach(card=>{card.hidden=Boolean(q)&&!String(card.dataset.search||"").includes(q);});});
   $("#journalSearch")?.addEventListener("input",e=>{const q=e.target.value.toLowerCase();$$("[data-entry-card]").forEach(card=>card.hidden=!card.textContent.toLowerCase().includes(q));});
+  $$("[data-scroll]").forEach(btn=>btn.addEventListener("click",()=>{const target=document.getElementById(btn.dataset.scroll);if(target)target.scrollIntoView({behavior:"smooth",block:"start"});}));
   $$("[data-book]").forEach(card=>{const open=()=>openBook(card.dataset.book);card.addEventListener("click",open);card.addEventListener("keydown",e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();open();}});});
-  $$("[data-shelf]").forEach(card=>card.addEventListener("click",()=>{bookSearch="";bookStatus="all";bookCategory=card.dataset.shelf;setPage("library");showToast(`Opened ${card.dataset.shelf} shelf`);}));
-  $$("[data-category]").forEach(card=>card.addEventListener("click",()=>{bookSearch="";bookStatus="all";bookCategory=card.dataset.category;setPage("library");}));
+  const openCategory=category=>{bookSearch="";bookStatus="all";bookCategory=category;if(currentPage==="library")renderPage();else setPage("library");};
+  $$("[data-shelf]").forEach(card=>card.addEventListener("click",()=>{openCategory(card.dataset.shelf);showToast(`Opened ${card.dataset.shelf} shelf`);}));
+  $$("[data-category]").forEach(card=>card.addEventListener("click",()=>openCategory(card.dataset.category)));
   $$("[data-discover-cat]").forEach(btn=>btn.addEventListener("click",()=>fetchDiscover(btn.dataset.discoverCat)));
   const freeSearch=$("#freeBooksSearch");
   if(freeSearch){
@@ -787,7 +861,8 @@ function entryForm(entry={}){
 }
 function openBook(id){
   const b=state.books.find(x=>x.id===id);if(!b)return;
-  openModal("Book details",`<div style="display:grid;grid-template-columns:110px 1fr;gap:18px;align-items:start">${bookCover(b).replace('class="book-cover','style="width:110px" class="book-cover')}<div><h2>${escapeHTML(b.title)}</h2><p class="subtitle">${escapeHTML(b.author)}</p><span class="pill">${escapeHTML(b.category)}</span><p style="margin-top:14px;font-size:13px">${escapeHTML(b.notes||"No personal notes yet.")}</p></div></div><div class="section"><div class="stat-top"><span>Reading progress</span><strong>${Math.round(b.currentPage/Math.max(1,b.pages)*100)}%</strong></div><div class="progress-track"><div class="progress-fill" style="width:${Math.min(100,b.currentPage/Math.max(1,b.pages)*100)}%"></div></div><p class="subtitle" style="margin-top:8px">${b.currentPage} of ${b.pages} pages</p></div><div class="form-stack"><div class="form-field"><label for="detailPage">Current page</label><input class="field" id="detailPage" type="number" min="0" max="${b.pages}" value="${b.currentPage}"></div><div class="form-actions" style="justify-content:space-between"><button class="button button-secondary" id="deleteBook">Delete</button><div class="card-actions"><button class="button button-secondary" id="editBook">Edit</button><button class="button button-primary" id="saveProgress">Save progress</button></div></div><button class="button button-secondary" id="favoriteBook">${b.favorite?"★ Remove favorite":"☆ Add to favorites"}</button></div>`);
+  const pct=Math.round((Number(b.currentPage)||0)/Math.max(1,Number(b.pages)||1)*100);
+  openModal("Book details",`<div class="form-stack"><div class="book-detail">${bookCover(b)}<div><p class="eyebrow">LIBRARY BOOK</p><h2>${escapeHTML(b.title)}</h2><p class="muted">${escapeHTML(b.author)}</p><div class="card-meta"><span class="pill pill-primary">${escapeHTML(b.category)}</span><span class="tiny muted">${escapeHTML(b.status==="reading"?"Reading":b.status==="completed"?"Completed":"Want to read")}</span></div><p class="detail-notes">${escapeHTML(b.notes||"No personal notes yet.")}</p></div></div>${progressRow("Reading progress",`${Number(b.currentPage)||0} of ${Number(b.pages)||0} pages`,pct)}<div class="form-field"><label for="detailPage">Current page</label><input class="field" id="detailPage" type="number" min="0" max="${Number(b.pages)||0}" value="${Number(b.currentPage)||0}"></div><div class="form-actions split"><button class="button button-secondary" id="deleteBook">Delete</button><div class="card-actions"><button class="button button-secondary" id="editBook">Edit</button><button class="button button-primary" id="saveProgress">Save progress</button></div></div><button class="button button-secondary button-full" id="favoriteBook">${b.favorite?"★ Remove favorite":"☆ Add to favorites"}</button></div>`);
   $("#saveProgress").onclick=()=>{b.currentPage=Math.min(b.pages,Math.max(0,Number($("#detailPage").value)||0));if(b.currentPage>=b.pages)b.status="completed";else if(b.currentPage>0)b.status="reading";persist();closeModal();renderPage();showToast("Reading progress updated");};
   $("#editBook").onclick=()=>{closeModal();bookForm(b);};$("#deleteBook").onclick=()=>{if(confirm(`Delete "${b.title}" from your library?`)){state.books=state.books.filter(x=>x.id!==id);persist();closeModal();renderPage();showToast("Book deleted");}};
   $("#favoriteBook").onclick=()=>{b.favorite=!b.favorite;persist();closeModal();renderPage();showToast(b.favorite?"Added to favorites":"Removed from favorites");};
@@ -795,7 +870,7 @@ function openBook(id){
 function shortText(value,max=600){const text=String(value||"").replace(/\s+/g," ").trim();return text.length>max?`${text.slice(0,max).trim()}…`:text;}
 function discoverDetailsMarkup(b){
   const pages=b.pages?`${b.pages} pages`:"Pages unknown";
-  return `<div style="display:grid;grid-template-columns:120px 1fr;gap:18px;align-items:start"><div class="book-cover cover-blue" style="width:120px">${b.cover?`<img class="cover-img" src="${escapeHTML(b.cover)}" alt="Cover of ${escapeHTML(b.title)}" onerror="this.style.display='none'">`:""}<strong>${escapeHTML(b.title)}</strong><small>${escapeHTML(b.author)}</small></div><div><h2>${escapeHTML(b.title)}</h2><p class="subtitle">${escapeHTML(b.author)}</p><div class="card-meta" style="margin-top:8px"><span>${escapeHTML(String(b.year||"Year unknown"))}</span><span id="discoverPages">${escapeHTML(pages)}</span></div><div class="section" style="margin-top:14px"><h3 style="margin-bottom:4px">What it's about</h3><p class="subtitle" id="discoverSubjects">Loading topics…</p></div><div class="section" style="margin-top:12px"><h3 style="margin-bottom:4px">Summary</h3><p id="discoverSummary" style="font-size:13px;line-height:1.6">Loading summary…</p></div><div class="form-actions" style="margin-top:16px;flex-wrap:wrap"><button class="button button-secondary" id="discoverReadNow">Read Now</button><button class="button button-primary" id="discoverDetailAdd" style="background:#111;color:#fff;border-color:#111">Add to Library</button></div><p class="subtitle" id="discoverReadStatus" style="margin-top:10px"></p></div></div>`;
+  return `<div class="form-stack"><div class="book-detail"><div class="book-cover cover-blue">${b.cover?`<img class="cover-img" src="${escapeHTML(b.cover)}" alt="Cover of ${escapeHTML(b.title)}" onerror="this.style.display='none'">`:""}<strong>${escapeHTML(b.title)}</strong><small>${escapeHTML(b.author)}</small></div><div><p class="eyebrow">OPEN LIBRARY</p><h2>${escapeHTML(b.title)}</h2><p class="muted">${escapeHTML(b.author)}</p><div class="card-meta"><span class="pill">${escapeHTML(String(b.year||"Year unknown"))}</span><span id="discoverPages" class="tiny muted">${escapeHTML(pages)}</span></div></div></div><div class="detail-section"><h3>What it's about</h3><p class="muted" id="discoverSubjects">Loading topics…</p></div><div class="detail-section"><h3>Summary</h3><p id="discoverSummary">Loading summary…</p></div><div class="form-actions"><button class="button button-secondary" id="discoverReadNow">Read now</button><button class="button button-primary" id="discoverDetailAdd">Add to library</button></div><p class="muted" id="discoverReadStatus"></p></div>`;
 }
 async function resolveDiscoverKey(b){
   if(b.key)return b.key;
@@ -970,15 +1045,19 @@ function freeBookCard(book){
   if(formats.archive)downloads.push({label:"HTML archive",url:downloadUrl(book,formats.archive,"archive")});
   const readButton=readerUrl?`<button class="button button-primary freebook-read" data-action="freebook-read" data-id="${escapeHTML(String(book.id))}">Read Now</button>`:`<a class="button button-primary freebook-read" href="${escapeHTML(landing)}" target="_blank" rel="noopener">Read Now</a>`;
   const downloadMenu=`<details class="download-menu"><summary class="button button-secondary">Download</summary><div class="download-menu-list">${downloads.map(item=>`<a href="${escapeHTML(item.url)}" target="_blank" rel="noopener" download>${escapeHTML(item.label)}</a>`).join("")}<a href="${escapeHTML(landing)}" target="_blank" rel="noopener">Source page</a></div></details>`;
-  return `<article class="freebook-card"><div class="freebook-cover"><span class="freebook-cover-fallback">${escapeHTML(title)}</span>${formats.cover?`<img src="${escapeHTML(formats.cover)}" alt="Cover of ${escapeHTML(title)}" loading="lazy" onerror="this.style.display='none'">`:""}<span class="free-tag">FREE</span></div><div class="freebook-body"><span class="pill free-pill">Public domain</span><h3>${escapeHTML(title)}</h3><p class="freebook-author">${escapeHTML(author)}</p><p class="freebook-desc">${escapeHTML(freeBookDescription(book))}</p><div class="freebook-actions">${readButton}${downloadMenu}</div></div></article>`;
+  return `<article class="card freebook-card"><div class="freebook-cover"><span class="freebook-cover-fallback">${escapeHTML(title)}</span>${formats.cover?`<img src="${escapeHTML(formats.cover)}" alt="Cover of ${escapeHTML(title)}" loading="lazy" onerror="this.style.display='none'">`:""}<span class="free-tag">FREE</span></div><div class="freebook-body"><span class="pill free-pill">Public domain</span><h3>${escapeHTML(title)}</h3><p class="freebook-author">${escapeHTML(author)}</p><p class="freebook-desc">${escapeHTML(freeBookDescription(book))}</p><div class="freebook-actions">${readButton}${downloadMenu}</div></div></article>`;
 }
 function renderFreeBooks(){
   const chips=FREE_BOOKS_TOPICS.map(topic=>`<button class="filter-btn ${freeBooksTopic===topic.value?"active":""}" data-freebooks-topic="${topic.value}">${topic.label}</button>`).join("");
-  const cards=freeBooks.length?freeBooks.map(freeBookCard).join(""):freeBooksLoading?`<div class="empty-state"><strong>Loading free books…</strong><div>Finding public-domain classics.</div></div>`:freeBooksError?`<div class="empty-state"><strong>${escapeHTML(freeBooksError)}</strong><div>The free book catalog may be temporarily unavailable.</div><button class="button button-secondary" data-action="freebooks-retry" style="margin-top:12px">Try again</button></div>`:`<div class="empty-state"><strong>No books found.</strong><div>Try a different search or category.</div></div>`;
+  const cards=freeBooks.length?freeBooks.map(freeBookCard).join(""):freeBooksLoading?`<div class="empty-state"><div class="empty-icon" aria-hidden="true">◇</div><strong>Loading free books…</strong><p>Finding public-domain classics.</p></div>`:freeBooksError?`<div class="empty-state"><div class="empty-icon" aria-hidden="true">!</div><strong>${escapeHTML(freeBooksError)}</strong><p>The free book catalog may be temporarily unavailable.</p><button class="button button-secondary" data-action="freebooks-retry">Try again</button></div>`:`<div class="empty-state"><div class="empty-icon" aria-hidden="true">⌕</div><strong>No books found.</strong><p>Try a different search or category.</p></div>`;
   const count=freeBooks.length?`<p class="freebooks-count">Showing ${freeBooks.length}${freeBooksCount>freeBooks.length?` of ${freeBooksCount}`:""} free books${freeBooksLoading?" · Updating catalog…":""}</p>`:"";
   const notice=freeBooks.length&&freeBooksError?`<div class="freebooks-notice"><span>${escapeHTML(freeBooksError)} Showing the starter shelf instead.</span><button class="button button-secondary" data-action="freebooks-retry">Retry full catalog</button></div>`:"";
   const more=freeBooksNext?`<div class="freebooks-more"><button class="button button-primary" data-action="freebooks-load-more" ${freeBooksLoadingMore?"disabled":""}>${freeBooksLoadingMore?"Loading more…":"Load more books"}</button></div><div class="load-more-sentinel" id="freeBooksSentinel" aria-hidden="true"></div>`:"";
-  return `<section class="page-heading"><div><p class="eyebrow">FREE BOOKS LIBRARY</p><h1>Read a classic, free.</h1><p class="subtitle">A hand-picked shelf of public-domain classics with covers, downloads, and instant reading.</p></div><span class="pill free-pill">Always free</span></section><div class="toolbar freebooks-toolbar"><input class="field search-field" id="freeBooksSearch" placeholder="Search by title or author..." value="${escapeHTML(freeBooksQuery)}" aria-label="Search free books by title or author"></div><div class="task-filters">${chips}</div>${count}${notice}<div class="freebook-grid">${cards}</div>${more}`;
+  return `${pageHeader("FREE BOOKS LIBRARY","Free Books","A hand-picked shelf of public-domain classics with covers, downloads, and instant reading.",`<span class="pill pill-success">Always free</span>`)}
+  <div class="catalog-banner"><div><p class="eyebrow">READ WITHOUT LIMITS</p><h2>Classics for every reader.</h2><p>Search the catalog, choose a topic, and read in the app or download your preferred format.</p></div><button class="button button-secondary" data-page="discover">Discover more books</button></div>
+  <div class="toolbar"><input class="field search-field" id="freeBooksSearch" placeholder="Search by title or author" value="${escapeHTML(freeBooksQuery)}" aria-label="Search free books by title or author"></div>
+  <section class="section">${sectionHead("Browse by topic")}<div class="filter-bar">${chips}</div></section>
+  ${count}${notice}<div class="freebook-grid">${cards}</div>${more}`;
 }
 function renderFreeBooksView(expectedKey){
   if(currentPage!=="freebooks" && currentPage!=="free-books")return;
@@ -1079,7 +1158,7 @@ function renderReader(){
   const landing=gutenbergLanding(book);
   const readerUrl=gutenbergReaderUrl(book,formats.html);
   if(!readerUrl){
-    return `<section class="page-heading"><div><p class="eyebrow">READER</p><h1>${escapeHTML(book.title||"Untitled")}</h1><p class="subtitle">${escapeHTML(freeBookAuthor(book))}</p></div>${back}</section><div class="empty-state"><strong>No in-app reading version is available.</strong><div>Open the source page to choose a reading format.</div><a class="button button-primary" style="margin-top:14px" href="${escapeHTML(landing)}" target="_blank" rel="noopener">Open source page</a></div>`;
+    return `${pageHeader("READER",book.title||"Untitled",freeBookAuthor(book),back)}<div class="empty-state"><div class="empty-icon" aria-hidden="true">◇</div><strong>No in-app reading version is available.</strong><p>Open the source page to choose a reading format.</p><a class="button button-primary" href="${escapeHTML(landing)}" target="_blank" rel="noopener">Open source page</a></div>`;
   }
   return `<section class="reader-page"><div class="reader-toolbar"><div class="reader-toolbar-main">${back}<div><p class="eyebrow">READING NOW</p><h1>${escapeHTML(book.title||"Untitled")}</h1><p class="subtitle">${escapeHTML(freeBookAuthor(book))}</p></div></div><div class="reader-controls" role="group" aria-label="Reader settings"><button class="icon-btn" data-action="reader-font-dec" aria-label="Decrease text size">A-</button><button class="icon-btn" data-action="reader-font-inc" aria-label="Increase text size">A+</button><button class="icon-btn" data-action="reader-theme" aria-label="Toggle reading theme">◐</button><a class="button button-secondary" href="${escapeHTML(readerUrl)}" target="_blank" rel="noopener">Open in new tab</a></div></div><div class="reader-shell ${readerDark?"reader-dark":""}" id="readerShell"><iframe id="gutenbergReaderFrame" src="${escapeHTML(readerUrl)}" title="${escapeHTML(book.title||"Book")}" referrerpolicy="no-referrer"></iframe></div><div class="reader-note"><span class="pill free-pill">Public domain</span><span class="subtitle">Public-domain edition.</span><a href="${escapeHTML(landing)}" target="_blank" rel="noopener">View source page</a></div></section>`;
 }
@@ -1095,13 +1174,13 @@ function exportData(){
   const blob=new Blob([JSON.stringify({app:"DAYMARK JOURNAL",version:2,exportedAt:new Date().toISOString(),data:state},null,2)],{type:"application/json"});
   const url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download="daymark-journal-backup.json";a.click();URL.revokeObjectURL(url);showToast("Exported");
 }
-function importData(){const input=document.createElement("input");input.type="file";input.accept=".json,application/json";input.onchange=async()=>{const file=input.files?.[0];if(!file)return;try{const parsed=JSON.parse(await file.text()),incoming=parsed.data||parsed;if(!incoming.books&&!incoming.tasks&&!incoming.entries&&!incoming.goals)throw Error("Invalid backup.");if(!confirm("Replace current data?"))return;const defaults=cloneValue(defaultState);state={...defaults,...incoming,profile:{...defaults.profile,...incoming.profile},onboarding:{...defaults.onboarding,...incoming.onboarding},settings:{...defaults.settings,...incoming.settings},goals:incoming.goals||[]};persist();renderPage();showToast("Imported");}catch(err){showToast(err.message||"Could not import.");}};input.click();}
+function importData(){const input=document.createElement("input");input.type="file";input.accept=".json,application/json";input.onchange=async()=>{const file=input.files?.[0];if(!file)return;try{const parsed=JSON.parse(await file.text()),incoming=parsed.data||parsed;if(!incoming.books&&!incoming.tasks&&!incoming.entries&&!incoming.goals)throw Error("Invalid backup.");if(!confirm("Replace current data?"))return;const defaults=cloneValue(defaultState);state={...defaults,...incoming,profile:{...defaults.profile,...incoming.profile},onboarding:{...defaults.onboarding,...incoming.onboarding},settings:{...defaults.settings,...incoming.settings},goals:incoming.goals||[]};persist();updateProfileBadge();renderPage();showToast("Imported");}catch(err){showToast(err.message||"Could not import.");}};input.click();}
 function saveSettings(){
   const nameInput=$("#profileName"),goalInput=$("#readingGoal"),prefInput=$("#settingsJournalPref");
   if(nameInput)state.profile.name=nameInput.value.trim()||"Daymark";
   if(goalInput)state.profile.readingGoal=Math.max(1,Number(goalInput.value)||20);
   if(prefInput)state.onboarding.journalPreference=prefInput.value;
-  persist();showToast("Changes saved");
+  persist();updateProfileBadge();showToast("Changes saved");
 }
 function exportJournal(){
   const entries=[...state.entries].sort((a,b)=>b.updated-a.updated);
@@ -1115,8 +1194,10 @@ function importJournal(){
   input.click();
 }
 async function shareApp(){const data={title:"DAYMARK JOURNAL",text:"A thoughtful space for reading, journaling, and daily goals.",url:location.href};try{if(navigator.share)await navigator.share(data);else{await navigator.clipboard.writeText(location.href);showToast("App link copied");}}catch(error){if(error.name!=="AbortError")showToast("Sharing isn't available in this browser.");}}
-function resetData(){if(!confirm("Remove all data?"))return;state=cloneValue(defaultState);persist();setPage("home");showToast("Reset"); if(goalClock)clearInterval(goalClock);}
+function resetData(){if(!confirm("Remove all data?"))return;state=cloneValue(defaultState);persist();updateProfileBadge();setPage("home");showToast("Reset"); if(goalClock)clearInterval(goalClock);}
 document.addEventListener("click",e=>{
+  const scrollBtn=e.target.closest("[data-scroll]");
+  if(scrollBtn){e.preventDefault();const target=document.getElementById(scrollBtn.dataset.scroll);if(target)target.scrollIntoView({behavior:"smooth",block:"start"});return;}
   const navToggle=e.target.closest("[data-nav-toggle]");
   if(navToggle){
     e.preventDefault();
@@ -1151,6 +1232,14 @@ document.addEventListener("click",e=>{
   if(action==="reader-font-dec"){readerFontScale=Math.max(.8,Number((readerFontScale-.1).toFixed(2)));applyReaderSettings();saveReaderPrefs();return;}
   if(action==="reader-font-inc"){readerFontScale=Math.min(1.6,Number((readerFontScale+.1).toFixed(2)));applyReaderSettings();saveReaderPrefs();return;}
   if(action==="reader-theme"){readerDark=!readerDark;applyReaderSettings();saveReaderPrefs();return;}
+  if(action==="open-book"){openBook(id);return;}
+  if(action==="continue-learning"){
+    const next=state.books.find(b=>b.status==="reading")||state.books[state.books.length-1];
+    if(next)openBook(next.id);
+    else if(state.tasks.some(t=>!t.done))setPage("todo");
+    else setPage("discover");
+    return;
+  }
   if(action==="new-task")taskForm();if(action==="edit-task"){const t=state.tasks.find(x=>x.id===id);if(t)taskForm(t);}
   if(action==="delete-task"&&confirm("Delete this task?")){state.tasks=state.tasks.filter(t=>t.id!==id);persist();renderPage();showToast("Task deleted");}
   if(action==="new-book")bookForm();if(action==="new-entry")entryForm();if(action==="edit-entry"){const entry=state.entries.find(x=>x.id===id);if(entry)entryForm(entry);}
@@ -1178,9 +1267,11 @@ $("#menuToggle").addEventListener("click",()=>{
   document.body.classList.toggle("menu-open",willOpen);
   $("#menuToggle").setAttribute("aria-expanded",String(willOpen));
 });
+$("#globalSearchForm")?.addEventListener("submit",e=>{e.preventDefault();submitGlobalSearch($("#globalSearchInput")?.value||"");});
+$("#mobileSearchToggle")?.addEventListener("click",()=>{const topbar=$("#topbar");if(!topbar)return;const open=!topbar.classList.contains("search-open");topbar.classList.toggle("search-open",open);$("#menuToggle")?.setAttribute("aria-expanded","false");const menu=$("#mobileMenu");if(menu)menu.hidden=true;document.body.classList.remove("menu-open");if(open)$("#globalSearchInput")?.focus();});
 $("#closeModal").addEventListener("click",closeModal);
 $("#modalBackdrop").addEventListener("click",e=>{if(e.target===$("#modalBackdrop"))closeModal();});
-document.addEventListener("keydown",e=>{if(e.key==="Escape"){closeModal();closeMobileMenu();}});
+document.addEventListener("keydown",e=>{if(e.key==="Escape"){closeModal();closeMobileMenu();$("#topbar")?.classList.remove("search-open");}});
 function toggleTheme(){state.settings.theme=state.settings.theme==="dark"?"light":"dark";document.body.classList.toggle("dark",state.settings.theme==="dark");persist();if(currentPage==="settings")renderPage();showToast(`${state.settings.theme==="dark"?"Dark":"Light"} theme enabled`);}
 $("#themeToggle").addEventListener("click",toggleTheme);
 document.addEventListener("click",e=>{
@@ -1259,16 +1350,8 @@ async function init(){
     splash.style.opacity="0";
     setTimeout(()=>{splash.hidden=true;},350);
   });
-  if("serviceWorker" in navigator && location.protocol !== "file:"){
-    navigator.serviceWorker.register("./sw.js").catch(() => {});
-  }
+  setupServiceWorker();
   setInterval(checkGoalAlerts, 60000);
-  setInterval(() => {
-    if(currentPage === "home" && !pageLoaderTimer){
-      const h = $("#mainContent h1");
-      if(h) h.textContent = `${timeGreeting()}, ${state.profile.name || "Daymark"}.`;
-    }
-  }, 60000);
 }
 
 window.addEventListener("popstate", e => {

@@ -1,4 +1,4 @@
-const CACHE_NAME = "daymark-journal-shell-v8";
+const CACHE_NAME = "daymark-journal-shell-v10";
 const APP_SHELL = [
   "./",
   "./index.html",
@@ -81,6 +81,19 @@ self.addEventListener("fetch", event => {
           const cached = await caches.match(event.request);
           return cached || caches.match("./index.html") || caches.match("./");
         })
+    );
+    return;
+  }
+
+  const isCriticalAsset = url.pathname.endsWith(".css") || url.pathname.endsWith(".js");
+  if (isCriticalAsset) {
+    event.respondWith(
+      fetch(event.request)
+        .then(response => {
+          putInCache(event.request, response);
+          return response;
+        })
+        .catch(() => caches.match(event.request))
     );
     return;
   }
