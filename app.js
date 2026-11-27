@@ -267,7 +267,7 @@ function showToast(message){const el=$("#toast");el.textContent=message;el.class
 function simulateRequest(action, delay=420){return new Promise((resolve,reject)=>{setTimeout(()=>{try{resolve(action());}catch(error){reject(error);}},delay);});}
 function dateLabel(value){if(!value)return "No due date";const d=new Date(`${value}T12:00:00`);return d.toLocaleDateString(undefined,{month:"short",day:"numeric",year:d.getFullYear()!==new Date().getFullYear()?"numeric":undefined});}
 function timeGreeting(){const h=new Date().getHours();return h<12?"Good morning":h<18?"Good afternoon":"Good evening";}
-function isInstalled(){return window.matchMedia("(display-mode: standalone)").matches || window.navigator.standalone===true;}
+function isInstalled(){return window.matchMedia("(display-mode: standalone)").matches || window.matchMedia("(display-mode: minimal-ui)").matches || window.navigator.standalone===true;}
 function updateMode(){
   const installed=isInstalled();
   document.body.classList.toggle("installed",installed);
