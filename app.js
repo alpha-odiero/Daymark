@@ -344,14 +344,35 @@ function setPage(page, updateHistory = true){
     window.scrollTo({ top: 0, behavior: "smooth" });
   }, quickPage ? 0 : 80);
 }
-function coverFor(book){return book.image||(categoryCovers[book.category]||{}).image||"";}
+function isImageUrl(value){return /^https?:\/\//i.test(String(value||""));}
+function coverFor(book){return book.image||(isImageUrl(book.cover)?book.cover:"")||(categoryCovers[book.category]||{}).image||"";}
+function coverTone(book){return isImageUrl(book.cover)?"cover-blue":(book.cover||"cover-cream");}
+function gridCover(url){return String(url||"").replace(/-L\.jpg$/i,"-M.jpg").replace(/-S\.jpg$/i,"-M.jpg");}
+function detailCover(url){return String(url||"").replace(/-M\.jpg$/i,"-L.jpg").replace(/-S\.jpg$/i,"-L.jpg");}
+function gutenbergCover(url,size="small"){return String(url||"").replace(/^https?:\/\/(?:www\.)?gutenberg\.org/i,"https://gutenberg.pglaf.org").replace(/\.cover\.(?:small|medium|large)\.jpg$/i,`.cover.${size}.jpg`);}
+function coverImageAttrs(url,title,index=0){
+  const early=index<4;
+  return `src="${escapeHTML(url)}" alt="Cover of ${escapeHTML(title)}" width="200" height="300" loading="${early?"eager":"lazy"}" decoding="async" fetchpriority="${early?"high":"low"}" referrerpolicy="no-referrer" onload="this.classList.add('loaded')" onerror="this.style.display='none'"`;
+}
+function preloadCovers(urls,key){
+  $$(`[data-cover-preload="${key}"]`).forEach(link=>link.remove());
+  const unique=[...new Set(urls.filter(Boolean).map(gridCover))].slice(0,4);
+  const fragment=document.createDocumentFragment();
+  unique.forEach((url,i)=>{
+    const link=document.createElement("link");
+    link.rel="preload";link.as="image";link.href=url;link.dataset.coverPreload=key;
+    link.setAttribute("fetchpriority",i===0?"high":"low");
+    fragment.appendChild(link);
+  });
+  document.head.appendChild(fragment);
+}
 function shelfBooks(category){
   const owned=state.books.filter(b=>category==="Favorites"?b.favorite:b.category===category).map(b=>({title:b.title,author:b.author,cover:b.cover,image:coverFor(b)}));
   if(owned.length)return owned.slice(0,3);
   const rep=categoryCovers[category]||categoryCovers.Favorites;
   return rep?[{title:rep.title,author:rep.author,cover:rep.cover,image:rep.image,representative:true}]:[];
 }
-function bookCover(book){const image=coverFor(book);return `<div class="book-cover ${escapeHTML(book.cover||"cover-cream")}">${image?`<img class="cover-img" src="${escapeHTML(image)}" alt="Cover of ${escapeHTML(book.title)}" loading="lazy" onerror="this.style.display='none'">`:""}<strong>${escapeHTML(book.title)}</strong><small>${escapeHTML(book.author)}</small></div>`;}
+function bookCover(book,opts={}){const image=coverFor(book),src=opts.size==="large"?detailCover(image):gridCover(image);return `<div class="book-cover ${escapeHTML(coverTone(book))}">${src?`<img class="cover-img" ${coverImageAttrs(src,book.title,opts.priorityIndex||0)}>`:""}<strong>${escapeHTML(book.title)}</strong><small>${escapeHTML(book.author)}</small></div>`;}
 function pageHeader(eyebrow,title,subtitle,actions=""){return `<section class="page-heading"><div><p class="eyebrow">${escapeHTML(eyebrow)}</p><h1>${escapeHTML(title)}</h1><p class="subtitle">${escapeHTML(subtitle)}</p></div>${actions?`<div class="page-actions">${actions}</div>`:""}</section>`;}
 function sectionHead(title,subtitle="",actions=""){return `<div class="section-head"><div><h2>${escapeHTML(title)}</h2>${subtitle?`<p>${escapeHTML(subtitle)}</p>`:""}</div>${actions?`<div class="section-head-actions">${actions}</div>`:""}</div>`;}
 function actionLink(label,page,action,id){const attrs=page?`data-page="${escapeHTML(page)}"`:`data-action="${escapeHTML(action)}"${id?` data-id="${escapeHTML(id)}"`:""}`;return `<button class="text-link" ${attrs}>${escapeHTML(label)} →</button>`;}
@@ -363,7 +384,7 @@ function bookCard(book,opts={}){
   const pct=book.pages?Math.min(100,Math.round((Number(book.currentPage)||0)/Math.max(1,Number(book.pages))*100)):0;
   const attrs=opts.discoverIndex!==undefined?`data-discover-idx="${opts.discoverIndex}"`:`data-book="${escapeHTML(book.id)}"`;
   const add=opts.discoverIndex!==undefined?`<button class="button button-primary button-full book-add" data-action="discover-add" data-idx="${opts.discoverIndex}">Add to Library</button>`:"";
-  return `<article class="card book-card" ${attrs} data-search="${escapeHTML(`${book.title} ${book.author||""} ${opts.category||book.category||""}`.toLowerCase())}" tabindex="0" role="button" aria-label="Open ${escapeHTML(book.title)}">${bookCover(book)}<div class="book-info"><strong>${escapeHTML(book.title)}</strong><small>${escapeHTML(book.author||"Unknown author")}</small><div class="book-meta"><span class="pill ${book.status==="reading"?"pill-primary":book.status==="completed"?"pill-success":""}">${status}</span><span class="tiny muted">${escapeHTML(opts.category||book.category||"Book")}</span></div>${pct>0?`<div class="book-progress"><span style="width:${pct}%"></span></div>`:""}${add}</div></article>`;
+  return `<article class="card book-card" ${attrs} data-search="${escapeHTML(`${book.title} ${book.author||""} ${opts.category||book.category||""}`.toLowerCase())}" tabindex="0" role="button" aria-label="Open ${escapeHTML(book.title)}">${bookCover(book,{priorityIndex:opts.priorityIndex||0})}<div class="book-info"><strong>${escapeHTML(book.title)}</strong><small>${escapeHTML(book.author||"Unknown author")}</small><div class="book-meta"><span class="pill ${book.status==="reading"?"pill-primary":book.status==="completed"?"pill-success":""}">${status}</span><span class="tiny muted">${escapeHTML(opts.category||book.category||"Book")}</span></div>${pct>0?`<div class="book-progress"><span style="width:${pct}%"></span></div>`:""}${add}</div></article>`;
 }
 function journeyCard(icon,label,title,description,actionMarkup){return `<article class="card content-card journey-card"><span class="journey-icon" aria-hidden="true">${escapeHTML(icon)}</span><div class="journey-body"><span class="journey-label">${escapeHTML(label)}</span><h3>${escapeHTML(title)}</h3><p>${escapeHTML(description)}</p></div>${actionMarkup||""}</article>`;}
 function updateProfileBadge(){const initial=(state.profile.name||"D").trim().charAt(0).toUpperCase()||"D";const avatar=$("#profileAvatar");if(avatar)avatar.textContent=initial;const name=$("#profileMenuName");if(name)name.textContent=state.profile.name||"Daymark";}
@@ -437,7 +458,8 @@ function setupLazyLoading(){
 function renderDiscover(){
   const cats=["Technology","Programming","Business","Personal Development","Psychology","Fiction","Mystery","Romance","Fantasy","Science","History","Biography"];
   const chips=cats.map(c=>`<button class="filter-btn ${discoverCategory===c?"active":""}" data-discover-cat="${c}">${c}</button>`).join("");
-  const cards=discoverBooks.map((b,i)=>bookCard(b,{discoverIndex:i,category:discoverCategory})).join("");
+  preloadCovers(discoverBooks.slice(0,4).map(b=>b.cover),"discover");
+  const cards=discoverBooks.map((b,i)=>bookCard(b,{discoverIndex:i,category:discoverCategory,priorityIndex:i})).join("");
   const notice=discoverBooks.length&&discoverError?`<div class="inline-notice"><span>${escapeHTML(discoverError)}</span><button class="button button-secondary" data-action="discover-retry">Retry</button></div>`:"";
   const results=discoverLoading?`<div class="empty-state"><div class="empty-icon" aria-hidden="true">⌕</div><strong>Finding books for you…</strong><p>Recommendations are loaded from Open Library.</p></div>`:discoverBooks.length?notice+`<div class="book-grid">${cards}</div>`:discoverError?`<div class="empty-state"><div class="empty-icon" aria-hidden="true">!</div><strong>${escapeHTML(discoverError)}</strong><p>Try again in a moment or choose another category.</p><button class="button button-secondary" data-action="discover-retry">Retry</button></div>`:`<div class="empty-state"><div class="empty-icon" aria-hidden="true">⌕</div><strong>No results yet.</strong><p>Choose a category below to load recommendations.</p></div>`;
   const more=discoverBooks.length&&discoverHasMore&&!discoverError?`<div class="load-more"><button class="button button-secondary" data-action="discover-load-more" ${discoverLoadingMore?"disabled":""}>${discoverLoadingMore?"Loading more…":"Load more recommendations"}</button></div><div class="load-more-sentinel" id="discoverSentinel" aria-hidden="true"></div>`:"";
@@ -862,7 +884,7 @@ function entryForm(entry={}){
 function openBook(id){
   const b=state.books.find(x=>x.id===id);if(!b)return;
   const pct=Math.round((Number(b.currentPage)||0)/Math.max(1,Number(b.pages)||1)*100);
-  openModal("Book details",`<div class="form-stack"><div class="book-detail">${bookCover(b)}<div><p class="eyebrow">LIBRARY BOOK</p><h2>${escapeHTML(b.title)}</h2><p class="muted">${escapeHTML(b.author)}</p><div class="card-meta"><span class="pill pill-primary">${escapeHTML(b.category)}</span><span class="tiny muted">${escapeHTML(b.status==="reading"?"Reading":b.status==="completed"?"Completed":"Want to read")}</span></div><p class="detail-notes">${escapeHTML(b.notes||"No personal notes yet.")}</p></div></div>${progressRow("Reading progress",`${Number(b.currentPage)||0} of ${Number(b.pages)||0} pages`,pct)}<div class="form-field"><label for="detailPage">Current page</label><input class="field" id="detailPage" type="number" min="0" max="${Number(b.pages)||0}" value="${Number(b.currentPage)||0}"></div><div class="form-actions split"><button class="button button-secondary" id="deleteBook">Delete</button><div class="card-actions"><button class="button button-secondary" id="editBook">Edit</button><button class="button button-primary" id="saveProgress">Save progress</button></div></div><button class="button button-secondary button-full" id="favoriteBook">${b.favorite?"★ Remove favorite":"☆ Add to favorites"}</button></div>`);
+  openModal("Book details",`<div class="form-stack"><div class="book-detail">${bookCover(b,{size:"large"})}<div><p class="eyebrow">LIBRARY BOOK</p><h2>${escapeHTML(b.title)}</h2><p class="muted">${escapeHTML(b.author)}</p><div class="card-meta"><span class="pill pill-primary">${escapeHTML(b.category)}</span><span class="tiny muted">${escapeHTML(b.status==="reading"?"Reading":b.status==="completed"?"Completed":"Want to read")}</span></div><p class="detail-notes">${escapeHTML(b.notes||"No personal notes yet.")}</p></div></div>${progressRow("Reading progress",`${Number(b.currentPage)||0} of ${Number(b.pages)||0} pages`,pct)}<div class="form-field"><label for="detailPage">Current page</label><input class="field" id="detailPage" type="number" min="0" max="${Number(b.pages)||0}" value="${Number(b.currentPage)||0}"></div><div class="form-actions split"><button class="button button-secondary" id="deleteBook">Delete</button><div class="card-actions"><button class="button button-secondary" id="editBook">Edit</button><button class="button button-primary" id="saveProgress">Save progress</button></div></div><button class="button button-secondary button-full" id="favoriteBook">${b.favorite?"★ Remove favorite":"☆ Add to favorites"}</button></div>`);
   $("#saveProgress").onclick=()=>{b.currentPage=Math.min(b.pages,Math.max(0,Number($("#detailPage").value)||0));if(b.currentPage>=b.pages)b.status="completed";else if(b.currentPage>0)b.status="reading";persist();closeModal();renderPage();showToast("Reading progress updated");};
   $("#editBook").onclick=()=>{closeModal();bookForm(b);};$("#deleteBook").onclick=()=>{if(confirm(`Delete "${b.title}" from your library?`)){state.books=state.books.filter(x=>x.id!==id);persist();closeModal();renderPage();showToast("Book deleted");}};
   $("#favoriteBook").onclick=()=>{b.favorite=!b.favorite;persist();closeModal();renderPage();showToast(b.favorite?"Added to favorites":"Removed from favorites");};
@@ -870,7 +892,7 @@ function openBook(id){
 function shortText(value,max=600){const text=String(value||"").replace(/\s+/g," ").trim();return text.length>max?`${text.slice(0,max).trim()}…`:text;}
 function discoverDetailsMarkup(b){
   const pages=b.pages?`${b.pages} pages`:"Pages unknown";
-  return `<div class="form-stack"><div class="book-detail"><div class="book-cover cover-blue">${b.cover?`<img class="cover-img" src="${escapeHTML(b.cover)}" alt="Cover of ${escapeHTML(b.title)}" onerror="this.style.display='none'">`:""}<strong>${escapeHTML(b.title)}</strong><small>${escapeHTML(b.author)}</small></div><div><p class="eyebrow">OPEN LIBRARY</p><h2>${escapeHTML(b.title)}</h2><p class="muted">${escapeHTML(b.author)}</p><div class="card-meta"><span class="pill">${escapeHTML(String(b.year||"Year unknown"))}</span><span id="discoverPages" class="tiny muted">${escapeHTML(pages)}</span></div></div></div><div class="detail-section"><h3>What it's about</h3><p class="muted" id="discoverSubjects">Loading topics…</p></div><div class="detail-section"><h3>Summary</h3><p id="discoverSummary">Loading summary…</p></div><div class="form-actions"><button class="button button-secondary" id="discoverReadNow">Read now</button><button class="button button-primary" id="discoverDetailAdd">Add to library</button></div><p class="muted" id="discoverReadStatus"></p></div>`;
+  return `<div class="form-stack"><div class="book-detail"><div class="book-cover cover-blue">${b.cover?`<img class="cover-img" ${coverImageAttrs(detailCover(b.cover),b.title,0)}>`:""}<strong>${escapeHTML(b.title)}</strong><small>${escapeHTML(b.author)}</small></div><div><p class="eyebrow">OPEN LIBRARY</p><h2>${escapeHTML(b.title)}</h2><p class="muted">${escapeHTML(b.author)}</p><div class="card-meta"><span class="pill">${escapeHTML(String(b.year||"Year unknown"))}</span><span id="discoverPages" class="tiny muted">${escapeHTML(pages)}</span></div></div></div><div class="detail-section"><h3>What it's about</h3><p class="muted" id="discoverSubjects">Loading topics…</p></div><div class="detail-section"><h3>Summary</h3><p id="discoverSummary">Loading summary…</p></div><div class="form-actions"><button class="button button-secondary" id="discoverReadNow">Read now</button><button class="button button-primary" id="discoverDetailAdd">Add to library</button></div><p class="muted" id="discoverReadStatus"></p></div>`;
 }
 async function resolveDiscoverKey(b){
   if(b.key)return b.key;
@@ -974,7 +996,7 @@ function fallbackFreeBooks(){
     const formats={
       "text/html":`https://www.gutenberg.org/cache/epub/${entry.id}/pg${entry.id}-images.html`,
       "application/epub+zip":`https://www.gutenberg.org/cache/epub/${entry.id}/pg${entry.id}.epub`,
-      "image/jpeg":`https://www.gutenberg.org/cache/epub/${entry.id}/pg${entry.id}.cover.medium.jpg`
+      "image/jpeg":`https://gutenberg.pglaf.org/cache/epub/${entry.id}/pg${entry.id}.cover.small.jpg`
     };
     if(entry.txt!==false)formats["text/plain; charset=utf-8"]=`https://www.gutenberg.org/cache/epub/${entry.id}/pg${entry.id}.txt`;
     return {id:entry.id,title:entry.title,authors:[{name:entry.author}],subjects:entry.subjects,formats,fallback:true};
@@ -1001,7 +1023,7 @@ function freeBookFormats(book){
     pdf:pick(mime=>mime.startsWith("application/pdf")),
     text:pick(mime=>mime.startsWith("text/plain")),
     archive:entries.find(([mime,url])=>(mime.toLowerCase()==="application/zip"||mime.toLowerCase()==="application/octet-stream")&&/\.zip(?:$|\?)/i.test(url))?.[1]||"",
-    cover:pick(mime=>mime.startsWith("image/jpeg")||mime.startsWith("image/png"))
+    cover:gutenbergCover(pick(mime=>mime.startsWith("image/jpeg")||mime.startsWith("image/png")))
   };
 }
 function downloadUrl(book,url,kind){
@@ -1031,7 +1053,7 @@ function freeBookDescription(book){
   const subjects=Array.isArray(book.subjects)&&book.subjects.length?book.subjects.slice(0,2).join(" · "):"";
   return shortText(summary||subjects||"A timeless public-domain classic.",180);
 }
-function freeBookCard(book){
+function freeBookCard(book,index=0){
   const formats=freeBookFormats(book);
   const title=book.title||"Untitled";
   const author=freeBookAuthor(book);
@@ -1045,11 +1067,12 @@ function freeBookCard(book){
   if(formats.archive)downloads.push({label:"HTML archive",url:downloadUrl(book,formats.archive,"archive")});
   const readButton=readerUrl?`<button class="button button-primary freebook-read" data-action="freebook-read" data-id="${escapeHTML(String(book.id))}">Read Now</button>`:`<a class="button button-primary freebook-read" href="${escapeHTML(landing)}" target="_blank" rel="noopener">Read Now</a>`;
   const downloadMenu=`<details class="download-menu"><summary class="button button-secondary">Download</summary><div class="download-menu-list">${downloads.map(item=>`<a href="${escapeHTML(item.url)}" target="_blank" rel="noopener" download>${escapeHTML(item.label)}</a>`).join("")}<a href="${escapeHTML(landing)}" target="_blank" rel="noopener">Source page</a></div></details>`;
-  return `<article class="card freebook-card"><div class="freebook-cover"><span class="freebook-cover-fallback">${escapeHTML(title)}</span>${formats.cover?`<img src="${escapeHTML(formats.cover)}" alt="Cover of ${escapeHTML(title)}" loading="lazy" onerror="this.style.display='none'">`:""}<span class="free-tag">FREE</span></div><div class="freebook-body"><span class="pill free-pill">Public domain</span><h3>${escapeHTML(title)}</h3><p class="freebook-author">${escapeHTML(author)}</p><p class="freebook-desc">${escapeHTML(freeBookDescription(book))}</p><div class="freebook-actions">${readButton}${downloadMenu}</div></div></article>`;
+  return `<article class="card freebook-card"><div class="freebook-cover"><span class="freebook-cover-fallback">${escapeHTML(title)}</span>${formats.cover?`<img ${coverImageAttrs(formats.cover,title,index)}>`:""}<span class="free-tag">FREE</span></div><div class="freebook-body"><span class="pill free-pill">Public domain</span><h3>${escapeHTML(title)}</h3><p class="freebook-author">${escapeHTML(author)}</p><p class="freebook-desc">${escapeHTML(freeBookDescription(book))}</p><div class="freebook-actions">${readButton}${downloadMenu}</div></div></article>`;
 }
 function renderFreeBooks(){
   const chips=FREE_BOOKS_TOPICS.map(topic=>`<button class="filter-btn ${freeBooksTopic===topic.value?"active":""}" data-freebooks-topic="${topic.value}">${topic.label}</button>`).join("");
-  const cards=freeBooks.length?freeBooks.map(freeBookCard).join(""):freeBooksLoading?`<div class="empty-state"><div class="empty-icon" aria-hidden="true">◇</div><strong>Loading free books…</strong><p>Finding public-domain classics.</p></div>`:freeBooksError?`<div class="empty-state"><div class="empty-icon" aria-hidden="true">!</div><strong>${escapeHTML(freeBooksError)}</strong><p>The free book catalog may be temporarily unavailable.</p><button class="button button-secondary" data-action="freebooks-retry">Try again</button></div>`:`<div class="empty-state"><div class="empty-icon" aria-hidden="true">⌕</div><strong>No books found.</strong><p>Try a different search or category.</p></div>`;
+  preloadCovers(freeBooks.slice(0,4).map(book=>freeBookFormats(book).cover),"freebooks");
+  const cards=freeBooks.length?freeBooks.map((book,i)=>freeBookCard(book,i)).join(""):freeBooksLoading?`<div class="empty-state"><div class="empty-icon" aria-hidden="true">◇</div><strong>Loading free books…</strong><p>Finding public-domain classics.</p></div>`:freeBooksError?`<div class="empty-state"><div class="empty-icon" aria-hidden="true">!</div><strong>${escapeHTML(freeBooksError)}</strong><p>The free book catalog may be temporarily unavailable.</p><button class="button button-secondary" data-action="freebooks-retry">Try again</button></div>`:`<div class="empty-state"><div class="empty-icon" aria-hidden="true">⌕</div><strong>No books found.</strong><p>Try a different search or category.</p></div>`;
   const count=freeBooks.length?`<p class="freebooks-count">Showing ${freeBooks.length}${freeBooksCount>freeBooks.length?` of ${freeBooksCount}`:""} free books${freeBooksLoading?" · Updating catalog…":""}</p>`:"";
   const notice=freeBooks.length&&freeBooksError?`<div class="freebooks-notice"><span>${escapeHTML(freeBooksError)} Showing the starter shelf instead.</span><button class="button button-secondary" data-action="freebooks-retry">Retry full catalog</button></div>`:"";
   const more=freeBooksNext?`<div class="freebooks-more"><button class="button button-primary" data-action="freebooks-load-more" ${freeBooksLoadingMore?"disabled":""}>${freeBooksLoadingMore?"Loading more…":"Load more books"}</button></div><div class="load-more-sentinel" id="freeBooksSentinel" aria-hidden="true"></div>`:"";

@@ -1,4 +1,4 @@
-const CACHE_NAME = "daymark-journal-shell-v10";
+const CACHE_NAME = "daymark-journal-shell-v11";
 const APP_SHELL = [
   "./",
   "./index.html",
