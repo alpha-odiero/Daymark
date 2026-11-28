@@ -1,6 +1,6 @@
 # Daymark Journal
 
-A thoughtful, offline-capable journal, reading tracker, and PWA built with HTML, CSS, and vanilla JavaScript. Vite is used for development and bundling.
+A thoughtful, offline-capable journal and reading tracker that helps you read everywhere you are. Built with HTML, CSS, and vanilla JavaScript; Vite is used for development and bundling.
 
 ## Features
 

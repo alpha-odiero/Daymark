@@ -1,8 +1,9 @@
-const CACHE_NAME = "daymark-journal-shell-v11";
+const CACHE_NAME = "daymark-journal-shell-v12";
 const APP_SHELL = [
   "./",
   "./index.html",
   "./manifest.webmanifest",
+  "./day.png",
   "./favicon.png",
   "./icon.svg",
   "./icons/icon-192.png",

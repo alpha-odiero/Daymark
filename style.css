@@ -40,8 +40,8 @@ h1,h2,h3,h4{font-family:Manrope,"Source Sans 3",sans-serif;color:var(--text);let
 a{color:var(--primary)}
 
 .splash{position:fixed;inset:0;z-index:100;background:var(--bg);display:grid;place-items:center;transition:opacity .35s ease}
-.brand-mark{display:inline-grid;place-items:center;width:30px;height:30px;border-radius:8px;background:var(--primary);color:#fff;font-family:Manrope,sans-serif;font-size:17px;font-weight:800;letter-spacing:-.04em;flex:0 0 auto}
-.brand-mark-large{width:52px;height:52px;border-radius:14px;font-size:28px}
+.brand-mark{display:block;width:30px;height:30px;border-radius:8px;object-fit:cover;background:var(--primary-soft);flex:0 0 auto}
+.brand-mark-large{width:52px;height:52px;border-radius:14px}
 .app-shell{min-height:100vh}
 
 .topbar{height:72px;background:var(--surface);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:50}
@@ -512,7 +512,7 @@ body.dark .skeleton{background:linear-gradient(90deg,#212d40 25%,#2b374b 50%,#21
 
 @media(max-width:390px){
   .brand-name{font-size:15px}
-  .brand-mark{width:27px;height:27px;font-size:15px}
+  .brand-mark{width:27px;height:27px}
   .topbar-inner{gap:6px}
   .book-grid{gap:var(--s2)}
   .book-info strong{font-size:14px}

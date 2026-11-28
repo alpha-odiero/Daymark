@@ -2,7 +2,7 @@
   "id": "./",
   "name": "DAYMARK JOURNAL",
   "short_name": "Daymark",
-  "description": "Your books, thoughts, and daily goals in one thoughtful space.",
+  "description": "Daymark helps you read everywhere you are. Track books, journal, tasks, and goals in one thoughtful space.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
