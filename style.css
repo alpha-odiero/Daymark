@@ -28,6 +28,7 @@
 }
 
 *{box-sizing:border-box}
+html{zoom:80%}
 html,body{overflow-x:hidden}
 body{margin:0;background:var(--bg);color:var(--body);font-family:"Source Sans 3","Source Sans Pro",Arial,sans-serif;font-size:16px;line-height:1.55;-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
 button,input,textarea,select{font:inherit}

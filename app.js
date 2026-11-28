@@ -158,6 +158,7 @@ const DISCOVER_CACHE_KEY = "daymark-discover-cache-v1";
 const DISCOVER_TIMEOUT = 1800;
 const FREE_BOOKS_API = "https://gutendex.com/books/";
 const FREE_BOOKS_TIMEOUT = 4000;
+const LAZY_LOAD_MARGIN = 500;
 const FREE_BOOKS_TOPICS = [{label:"All",value:"all"},{label:"Fiction",value:"fiction"},{label:"Poetry",value:"poetry"},{label:"Science",value:"science"},{label:"History",value:"history"},{label:"Philosophy",value:"philosophy"},{label:"Adventure",value:"adventure"},{label:"Mystery",value:"mystery"},{label:"Romance",value:"romance"},{label:"Drama",value:"drama"},{label:"Children",value:"children"},{label:"Fantasy",value:"fantasy"},{label:"Horror",value:"horror"}];
 const FREE_BOOKS_FALLBACK = [
   {id:1342,title:"Pride and Prejudice",author:"Jane Austen",subjects:["England -- Fiction","Love stories"],topics:["fiction","romance"]},
@@ -437,6 +438,34 @@ function renderPage(){
   if(activePage === "goals") startGoalClock();
   else if(goalClock){ clearInterval(goalClock); goalClock = null; }
 }
+function freeBooksSentinelInRange(){
+  const sentinel=$("#freeBooksSentinel");
+  if(!sentinel)return false;
+  return sentinel.getBoundingClientRect().top<=window.innerHeight+LAZY_LOAD_MARGIN;
+}
+function maybeLoadMoreFreeBooks(){
+  if(currentPage!=="freebooks")return;
+  if(!freeBooksNext||freeBooksLoading||freeBooksLoadingMore)return;
+  if(freeBooksSentinelInRange())loadFreeBooks(false);
+}
+function setFreeBooksLoadingUI(loading){
+  const button=$("[data-action=freebooks-load-more]");
+  if(button){button.disabled=loading;button.textContent=loading?"Loading more…":"Load more books";}
+  const status=$("#freeBooksMoreStatus");
+  if(status)status.textContent=loading?"Fetching more classics…":"Scroll for more books";
+}
+function updateFreeBooksCount(){
+  const count=$("#freeBooksCount");
+  if(!count)return;
+  const total=freeBooksCount>freeBooks.length?` of ${freeBooksCount}`:"";
+  count.textContent=`Showing ${freeBooks.length}${total} free books${freeBooksLoading?" · Updating catalog…":""}`;
+}
+function removeFreeBooksMoreUI(){
+  $("#freeBooksMore")?.remove();
+  const sentinel=$("#freeBooksSentinel");
+  if(sentinel){lazyObserver?.unobserve(sentinel);sentinel.remove();}
+  setupLazyLoading();
+}
 function setupLazyLoading(){
   if(lazyObserver){lazyObserver.disconnect();lazyObserver=null;}
   if(!("IntersectionObserver" in window))return;
@@ -448,11 +477,9 @@ function setupLazyLoading(){
       if(entry.target.id==="discoverSentinel"){
         if(discoverHasMore&&!discoverLoading&&!discoverLoadingMore)fetchDiscover(discoverCategory,false,true);
       }
-      if(entry.target.id==="freeBooksSentinel"){
-        if(freeBooksNext&&!freeBooksLoading&&!freeBooksLoadingMore)loadFreeBooks(false);
-      }
+      if(entry.target.id==="freeBooksSentinel")maybeLoadMoreFreeBooks();
     });
-  },{rootMargin:"500px 0px"});
+  },{rootMargin:`${LAZY_LOAD_MARGIN}px 0px`});
   targets.forEach(target=>lazyObserver.observe(target));
 }
 function renderDiscover(){
@@ -1073,14 +1100,14 @@ function renderFreeBooks(){
   const chips=FREE_BOOKS_TOPICS.map(topic=>`<button class="filter-btn ${freeBooksTopic===topic.value?"active":""}" data-freebooks-topic="${topic.value}">${topic.label}</button>`).join("");
   preloadCovers(freeBooks.slice(0,4).map(book=>freeBookFormats(book).cover),"freebooks");
   const cards=freeBooks.length?freeBooks.map((book,i)=>freeBookCard(book,i)).join(""):freeBooksLoading?`<div class="empty-state"><div class="empty-icon" aria-hidden="true">◇</div><strong>Loading free books…</strong><p>Finding public-domain classics.</p></div>`:freeBooksError?`<div class="empty-state"><div class="empty-icon" aria-hidden="true">!</div><strong>${escapeHTML(freeBooksError)}</strong><p>The free book catalog may be temporarily unavailable.</p><button class="button button-secondary" data-action="freebooks-retry">Try again</button></div>`:`<div class="empty-state"><div class="empty-icon" aria-hidden="true">⌕</div><strong>No books found.</strong><p>Try a different search or category.</p></div>`;
-  const count=freeBooks.length?`<p class="freebooks-count">Showing ${freeBooks.length}${freeBooksCount>freeBooks.length?` of ${freeBooksCount}`:""} free books${freeBooksLoading?" · Updating catalog…":""}</p>`:"";
+  const count=freeBooks.length?`<p class="freebooks-count" id="freeBooksCount">Showing ${freeBooks.length}${freeBooksCount>freeBooks.length?` of ${freeBooksCount}`:""} free books${freeBooksLoading?" · Updating catalog…":""}</p>`:"";
   const notice=freeBooks.length&&freeBooksError?`<div class="freebooks-notice"><span>${escapeHTML(freeBooksError)} Showing the starter shelf instead.</span><button class="button button-secondary" data-action="freebooks-retry">Retry full catalog</button></div>`:"";
-  const more=freeBooksNext?`<div class="freebooks-more"><button class="button button-primary" data-action="freebooks-load-more" ${freeBooksLoadingMore?"disabled":""}>${freeBooksLoadingMore?"Loading more…":"Load more books"}</button></div><div class="load-more-sentinel" id="freeBooksSentinel" aria-hidden="true"></div>`:"";
+  const more=freeBooksNext?`<div class="load-more freebooks-more" id="freeBooksMore"><button class="button button-primary" data-action="freebooks-load-more" ${freeBooksLoadingMore?"disabled":""}>${freeBooksLoadingMore?"Loading more…":"Load more books"}</button><span class="tiny muted" id="freeBooksMoreStatus">${freeBooksLoadingMore?"Fetching more classics…":"Scroll for more books"}</span></div><div class="load-more-sentinel" id="freeBooksSentinel" aria-hidden="true"></div>`:"";
   return `${pageHeader("FREE BOOKS LIBRARY","Free Books","A hand-picked shelf of public-domain classics with covers, downloads, and instant reading.",`<span class="pill pill-success">Always free</span>`)}
   <div class="catalog-banner"><div><p class="eyebrow">READ WITHOUT LIMITS</p><h2>Classics for every reader.</h2><p>Search the catalog, choose a topic, and read in the app or download your preferred format.</p></div><button class="button button-secondary" data-page="discover">Discover more books</button></div>
   <div class="toolbar"><input class="field search-field" id="freeBooksSearch" placeholder="Search by title or author" value="${escapeHTML(freeBooksQuery)}" aria-label="Search free books by title or author"></div>
   <section class="section">${sectionHead("Browse by topic")}<div class="filter-bar">${chips}</div></section>
-  ${count}${notice}<div class="freebook-grid">${cards}</div>${more}`;
+  ${count}${notice}<div class="freebook-grid" id="freeBookGrid">${cards}</div>${more}`;
 }
 function renderFreeBooksView(expectedKey){
   if(currentPage!=="freebooks" && currentPage!=="free-books")return;
@@ -1096,10 +1123,11 @@ function renderFreeBooksView(expectedKey){
 }
 async function loadFreeBooks(reset=true,force=false){
   const key=freeBooksUrl();
+  let loadMoreFailed=false;
   if(reset){
     if(freeBooksAbort)freeBooksAbort.abort();
     freeBooksRequest++;
-    freeBooksLoading=true;freeBooksError="";freeBooksNext="";freeBooksCount=0;
+    freeBooksLoading=true;freeBooksLoadingMore=false;freeBooksError="";freeBooksNext="";freeBooksCount=0;
     if(freeBooksKey!==key)freeBooks=[];
     freeBooksKey=key;
     const cached=force?null:freeBooksCache[key];
@@ -1111,11 +1139,13 @@ async function loadFreeBooks(reset=true,force=false){
     if(!freeBooks.length)renderFreeBooksView(key);
   }else{
     if(freeBooksLoadingMore||!freeBooksNext)return;
-    freeBooksLoadingMore=true;renderFreeBooksView(key);
+    freeBooksLoadingMore=true;
+    setFreeBooksLoadingUI(true);
   }
   const requestId=++freeBooksRequest;
   const controller=new AbortController();freeBooksAbort=controller;
   const timer=setTimeout(()=>controller.abort(),FREE_BOOKS_TIMEOUT);
+  const appendStart=freeBooks.length;
   try{
     const targetUrl=reset?key:freeBooksNext;
     const res=await fetch(targetUrl,{signal:controller.signal});
@@ -1130,7 +1160,10 @@ async function loadFreeBooks(reset=true,force=false){
         freeBooks=results;
       }else{
         const seen=new Set(freeBooks.map(book=>String(book.id)));
-        freeBooks=freeBooks.concat(results.filter(book=>!seen.has(String(book.id))));
+        const added=results.filter(book=>!seen.has(String(book.id)));
+        freeBooks=freeBooks.concat(added);
+        const grid=$("#freeBookGrid");
+        if(grid&&currentPage==="freebooks")grid.insertAdjacentHTML("beforeend",added.map((book,i)=>freeBookCard(book,appendStart+i)).join(""));
       }
       freeBooksNext=data.next&&data.next!==key?data.next:"";
       freeBooksCount=Number(data.count)||freeBooks.length;
@@ -1150,13 +1183,24 @@ async function loadFreeBooks(reset=true,force=false){
         freeBooksError="Could not load the full catalog.";
       }
     }else{
+      loadMoreFailed=true;
       showToast("Could not load more books.");
     }
   }finally{
     if(requestId===freeBooksRequest){
       freeBooksLoading=false;freeBooksLoadingMore=false;
       if(freeBooksAbort===controller)freeBooksAbort=null;
-      renderFreeBooksView(key);
+      if(reset){
+        renderFreeBooksView(key);
+      }else{
+        updateFreeBooksCount();
+        if(freeBooksNext){
+          setFreeBooksLoadingUI(false);
+          if(!loadMoreFailed)requestAnimationFrame(maybeLoadMoreFreeBooks);
+        }else{
+          removeFreeBooksMoreUI();
+        }
+      }
     }
   }
 }
