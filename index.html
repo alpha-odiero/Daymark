@@ -24,7 +24,7 @@
   <link rel="preconnect" href="https://www.gutenberg.org">
   <link rel="preconnect" href="https://gutenberg.pglaf.org">
   <meta name="google-site-verification" content="Qb5fvAevj_gqHvjdykTMA47MyFueviCSqU1SmmBWbGM" />
-  <link rel="stylesheet" href="style.css?v=14">
+  <link rel="stylesheet" href="style.css?v=15">
   <title>Daymark — Read everywhere you are</title>
 </head>
 <body>
@@ -40,23 +40,17 @@
           <img class="brand-mark" src="./day.png" alt="" aria-hidden="true">
           <span class="brand-name">Daymark</span>
         </a>
-        <div class="nav-dropdown explore-dropdown" data-nav-dropdown data-pages="discover freebooks categories library">
-          <button class="nav-link nav-dropdown-toggle" data-nav-toggle aria-haspopup="true" aria-expanded="false">Explore <span class="nav-caret" aria-hidden="true">⌄</span></button>
-          <div class="nav-dropdown-menu" hidden>
-            <button data-page="discover">Discover books</button>
-            <button data-page="freebooks">Free books</button>
-            <button data-page="categories">Categories</button>
-            <button data-page="library">My library</button>
-          </div>
-        </div>
-        <form class="global-search" id="globalSearchForm" role="search">
-          <span class="search-icon" aria-hidden="true">⌕</span>
-          <input id="globalSearchInput" type="search" placeholder="Search books, authors, and topics" aria-label="Search Daymark" autocomplete="off">
-          <button class="search-submit" type="submit">Search</button>
-        </form>
         <nav class="desktop-nav" aria-label="Main navigation">
           <button data-page="library" class="nav-link">Library</button>
           <button data-page="journal" class="nav-link">Journal</button>
+          <div class="nav-dropdown" data-nav-dropdown data-pages="discover freebooks categories">
+            <button class="nav-link nav-dropdown-toggle" data-nav-toggle aria-haspopup="true" aria-expanded="false">Explore <span class="nav-caret" aria-hidden="true">⌄</span></button>
+            <div class="nav-dropdown-menu" hidden>
+              <button data-page="discover">Discover books</button>
+              <button data-page="freebooks">Free books</button>
+              <button data-page="categories">Categories</button>
+            </div>
+          </div>
           <div class="nav-dropdown" data-nav-dropdown data-pages="todo goals docs">
             <button class="nav-link nav-dropdown-toggle" data-nav-toggle aria-haspopup="true" aria-expanded="false">Workspace <span class="nav-caret" aria-hidden="true">⌄</span></button>
             <div class="nav-dropdown-menu" hidden>
@@ -66,6 +60,11 @@
             </div>
           </div>
         </nav>
+        <form class="global-search" id="globalSearchForm" role="search">
+          <span class="search-icon" aria-hidden="true">⌕</span>
+          <input id="globalSearchInput" type="search" placeholder="Search books, authors, and topics" aria-label="Search Daymark" autocomplete="off">
+          <button class="search-submit" type="submit">Search</button>
+        </form>
         <div class="top-actions">
           <button class="icon-btn mobile-search-toggle" id="mobileSearchToggle" aria-label="Open search" aria-expanded="false">⌕</button>
           <button class="icon-btn" id="themeToggle" aria-label="Toggle dark theme" title="Toggle theme">◐</button>
@@ -84,19 +83,29 @@
     </header>
 
     <div class="mobile-menu" id="mobileMenu" hidden>
-      <button data-page="home">Home</button>
-      <button data-page="library">Library</button>
-      <button data-page="discover">Discover</button>
-      <button data-page="freebooks">Free Books</button>
-      <div class="mobile-menu-divider" aria-hidden="true"></div>
-      <button data-page="journal">Journal</button>
-      <button data-page="todo">To-Do</button>
-      <button data-page="goals">Goals</button>
-      <button data-page="categories">Categories</button>
-      <button data-page="stats">Statistics</button>
-      <div class="mobile-menu-divider" aria-hidden="true"></div>
-      <button data-page="docs">Docs</button>
-      <button data-page="settings">Settings</button>
+      <div class="mobile-menu-group">
+        <span class="mobile-menu-label">Main</span>
+        <button data-page="home">Home</button>
+        <button data-page="library">Library</button>
+      </div>
+      <div class="mobile-menu-group">
+        <span class="mobile-menu-label">Explore</span>
+        <button data-page="discover">Discover books</button>
+        <button data-page="freebooks">Free books</button>
+        <button data-page="categories">Categories</button>
+      </div>
+      <div class="mobile-menu-group">
+        <span class="mobile-menu-label">Workspace</span>
+        <button data-page="journal">Journal</button>
+        <button data-page="todo">To-Do</button>
+        <button data-page="goals">Goals</button>
+      </div>
+      <div class="mobile-menu-group">
+        <span class="mobile-menu-label">Account</span>
+        <button data-page="stats">Progress &amp; statistics</button>
+        <button data-page="docs">Help &amp; docs</button>
+        <button data-page="settings">Settings</button>
+      </div>
     </div>
 
     <main id="mainContent" class="main-content" tabindex="-1"></main>
@@ -107,7 +116,6 @@
       <button data-page="discover" class="bottom-link"><span aria-hidden="true">⌕</span><small>Discover</small></button>
       <button data-page="journal" class="bottom-link"><span aria-hidden="true">✎</span><small>Journal</small></button>
       <button data-page="todo" class="bottom-link"><span aria-hidden="true">☑</span><small>To-Do</small></button>
-      <button data-page="goals" class="bottom-link"><span aria-hidden="true">★</span><small>Goals</small></button>
     </nav>
   </div>
 
