@@ -2,7 +2,7 @@
 
 A thoughtful, offline-capable journal and reading tracker that helps you read everywhere you are. Built with HTML, CSS, and vanilla JavaScript; Vite is used for development and bundling.
 
-## Features
+## Features.
 
 - Add, edit, and delete journal entries, books, tasks, and goals
 - Local storage persistence with JSON import/export
